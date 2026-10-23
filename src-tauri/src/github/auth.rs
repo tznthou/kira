@@ -1,6 +1,7 @@
 use crate::error::{KiraError, Result};
 use serde::{Deserialize, Serialize};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// MVP 階段 hardcode；T9 收尾改 build.rs 注入避免 fork 共用
 pub const GITHUB_CLIENT_ID: &str = "Ov23lixXH7urUvgnrhi9";
@@ -10,6 +11,30 @@ const SCOPE: &str = "repo read:user";
 const GITHUB_BASE: &str = "https://github.com";
 pub(crate) const GITHUB_API_BASE: &str = "https://api.github.com";
 const USER_AGENT: &str = "Kira-Git-GUI";
+
+const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+/// push / pull 結束後問 /user 的上限：它算在傳輸的守衛裡，關視窗的等待與 ⌘Q 都會等它
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Centralized HTTP client with overall request timeout。
+/// `reqwest::Client::new()` 預設沒有 overall timeout——TLS stall / proxy 卡住 / 網路半開
+/// 會讓 `await` 永不返、device flow modal 無響應，使用者只能重啟 app。30 秒對 github.com
+/// 已寬裕，同時把卡死時間 bound 到 user 可感知範圍。
+pub(crate) fn http_client() -> Result<reqwest::Client> {
+    client_with(HTTP_TIMEOUT)
+}
+
+/// push / pull 結束後問 /user 用（10 秒）
+pub(crate) fn settle_http_client() -> Result<reqwest::Client> {
+    client_with(SETTLE_TIMEOUT)
+}
+
+fn client_with(timeout: Duration) -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(timeout)
+        .build()
+        .map_err(|_| KiraError::NetworkError)
+}
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct DeviceCodeResponse {
@@ -240,7 +265,7 @@ pub fn forget_rejected(store: &dyn TokenStore, used: &str) -> Result<()> {
 }
 
 /// 測試用的 keychain：load 依序回腳本裡的值、用完後一直回最後一個（模擬請求在外面時有人登入，第二次讀到的
-/// 就是新 token）；delete 計數並清空
+/// 就是新 token）；load 與 delete 都計數，delete 清空
 #[cfg(test)]
 pub(crate) mod test_store {
     use super::TokenStore;
@@ -250,6 +275,7 @@ pub(crate) mod test_store {
 
     pub(crate) struct ScriptedStore {
         reads: Mutex<VecDeque<Option<String>>>,
+        loads: Mutex<usize>,
         deletes: Mutex<usize>,
     }
 
@@ -257,12 +283,17 @@ pub(crate) mod test_store {
         pub(crate) fn new(reads: &[Option<&str>]) -> Self {
             Self {
                 reads: Mutex::new(reads.iter().map(|r| r.map(String::from)).collect()),
+                loads: Mutex::new(0),
                 deletes: Mutex::new(0),
             }
         }
 
         pub(crate) fn holding(token: &str) -> Self {
             Self::new(&[Some(token)])
+        }
+
+        pub(crate) fn loads(&self) -> usize {
+            *self.loads.lock().unwrap()
         }
 
         pub(crate) fn deletes(&self) -> usize {
@@ -272,6 +303,7 @@ pub(crate) mod test_store {
 
     impl TokenStore for ScriptedStore {
         fn load(&self) -> Result<Option<String>> {
+            *self.loads.lock().unwrap() += 1;
             let mut reads = self.reads.lock().unwrap();
             Ok(if reads.len() > 1 {
                 reads.pop_front().flatten()

@@ -84,6 +84,11 @@ pub enum KiraError {
     #[error("authentication required")]
     AuthFailed,
 
+    /// push / pull 被遠端拒絕、但不是 token 的問題（沒交出 token 就被要認證、或 GitHub 還收那把 token）：
+    /// 前端不登出
+    #[error("access denied by remote")]
+    AccessDenied,
+
     #[error("network operation failed")]
     NetworkError,
 
@@ -181,6 +186,7 @@ impl KiraError {
             Self::UnbornHead => "UNBORN_HEAD",
             Self::BranchNameConflictCase => "BRANCH_NAME_CONFLICT_CASE",
             Self::AuthFailed => "AUTH_FAILED",
+            Self::AccessDenied => "ACCESS_DENIED",
             Self::NetworkError => "NETWORK_ERROR",
             Self::PushRejected => "REJECTED",
             Self::MergeConflict => "CONFLICT",
@@ -288,6 +294,13 @@ mod tests {
         let json = serde_json::to_string(&err).unwrap();
         assert!(json.contains(r#""code":"GIT_IDENTITY_MISSING""#));
         assert!(json.contains(r#""message":"git user identity not configured""#));
+    }
+
+    #[test]
+    fn test_serialize_access_denied_has_its_code_and_a_generic_message() {
+        let json = serde_json::to_string(&KiraError::AccessDenied).unwrap();
+        assert!(json.contains(r#""code":"ACCESS_DENIED""#));
+        assert!(json.contains(r#""message":"access denied by remote""#));
     }
 
     #[test]

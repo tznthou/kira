@@ -334,37 +334,60 @@ fn token_cred(
     }
 }
 
-/// 一次 push / pull 的認證：哪些網址收得到 token、交哪一把。token 只在 Rust 裡，不序列化、不進 log。
-/// 正式碼只建得出「只認 GitHub 的 HTTPS」這一種（`github`）：能傳寬鬆的判斷的話，上面 allowlist 防的
-/// 「token 被送到任意 host」又會回來
+/// 一次 push / pull 的認證：哪些網址收得到 token、交哪一把、交出去過沒有。token 只在 Rust 裡，不序列化、
+/// 不進 log。正式碼只建得出「只認 GitHub 的 HTTPS」這一種（`github`）；放行測試 server 的建構式只開給測試——
+/// 正式路徑能傳寬鬆的判斷的話，上面 allowlist 防的「token 被送到任意 host」又會回來
 pub struct Credentials {
     accepts: fn(&str) -> bool,
-    /// token 從哪裡讀：每次 callback 重讀
-    source: Option<Arc<dyn TokenStore>>,
+    /// 建的時候讀一次（沒登入、keychain 讀不到 = None）：排隊等鎖或 libgit2 重送期間重新登入，
+    /// 交出去的也一直是這把，不會半途換成另一個帳號的
+    token: Option<String>,
+    handed_over: AtomicBool,
 }
 
 impl Credentials {
-    /// GitHub 的 HTTPS 才交 token，token 從 `source` 讀（app 傳 keychain）
+    /// GitHub 的 HTTPS 才交 token，token 從 `source` 讀一次（app 傳 keychain）
     pub fn github(source: Arc<dyn TokenStore>) -> Self {
-        Self {
-            accepts: is_github_https_url,
-            source: Some(source),
-        }
+        Self::reading(source.as_ref(), is_github_https_url)
     }
 
     /// 沒有 token、哪裡都不交
     pub(crate) fn none() -> Self {
         Self {
             accepts: |_| false,
-            source: None,
+            token: None,
+            handed_over: AtomicBool::new(false),
         }
     }
 
-    /// libgit2 的認證 callback（重送時每一輪都叫）
+    /// 測試：網址判斷換成 `accepts`（放行 mockito 的 `http://127.0.0.1`）
+    #[cfg(test)]
+    pub(crate) fn accepting(source: Arc<dyn TokenStore>, accepts: fn(&str) -> bool) -> Self {
+        Self::reading(source.as_ref(), accepts)
+    }
+
+    fn reading(source: &dyn TokenStore, accepts: fn(&str) -> bool) -> Self {
+        Self {
+            accepts,
+            token: source.load().ok().flatten(),
+            handed_over: AtomicBool::new(false),
+        }
+    }
+
+    /// 交出去過的那把（沒交出去過 = None）：settle 拿它問 GitHub、比對要不要刪
+    pub(crate) fn handed_over(&self) -> Option<&str> {
+        if self.handed_over.load(Ordering::Relaxed) {
+            self.token.as_deref()
+        } else {
+            None
+        }
+    }
+
+    /// libgit2 的認證 callback（重送時每一輪都叫，交的都是同一把）
     fn cred(&self, url: &str, allowed: CredentialType) -> std::result::Result<Cred, git2::Error> {
-        token_cred(url, allowed, self.accepts, || {
-            self.source.as_ref()?.load().ok().flatten()
-        })
+        let cred = token_cred(url, allowed, self.accepts, || self.token.clone())?;
+        self.handed_over.store(true, Ordering::Relaxed);
+        Ok(cred)
     }
 }
 

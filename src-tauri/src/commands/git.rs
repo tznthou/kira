@@ -311,7 +311,7 @@ fn make_throttled_emitter(
 /// push / pull 共用：登記（async 層、spawn_blocking 之前，IPC 收下到背景工作開始之間按 ⌘Q 也算得到）→
 /// blocking 執行緒建認證、開 repo、等 write_lock、proceed、work → 回到 async 層 settle → 照最後的結果放掉守衛。
 /// 守衛撐到 settle 結束：那段時間畫面還是 Pushing…，先放掉的話按關閉會直接結束、失敗永遠不顯示。
-/// 認證在等鎖之前建（work 交給 libgit2，settle 也拿到它）。
+/// 認證在等鎖之前建：排隊時重新登入，這次照樣用開始時那把（work 交給 libgit2、settle 拿來判斷錯誤碼）。
 /// 核心不拿 AppHandle：測試換 gate、registry、認證、work 與 settle
 async fn run_transfer_core<T, C, W, S, Fut>(
     gate: &Arc<TransportGate>,
@@ -633,15 +633,39 @@ fn pull_work(
     }
 }
 
-/// push / pull 結束後的錯誤碼。`store` 與 `api_base` 照 `auth_status`：command 傳 keychain 與
-/// api.github.com。目前原樣回傳
+/// push / pull 結束後的錯誤碼：開始時讀的 token 交出去過沒有、以什麼結束。`store` 與 `api_base` 照
+/// `auth_status`：command 傳 keychain 與 api.github.com，測試傳 ScriptedStore 與 mockito。
+/// - 交出過 token、以 NETWORK_ERROR 或 AUTH_FAILED 結束（GitHub 一直不收那把，libgit2 重送到上限回的是
+///   NETWORK_ERROR）：拿那把問 /user。401 → 它確定不能用了，忘掉（存著的還是它才刪）、回 AUTH_FAILED，前端照
+///   PR 路徑登出；2xx 或問不到（離線、rate limit）→ token 不動，AUTH_FAILED 改成 ACCESS_DENIED、NETWORK_ERROR 照舊
+/// - 沒交出過 token 的 AUTH_FAILED（401 沒給支援的認證方式）→ ACCESS_DENIED：不是 token 的錯，不能登出
+/// - 其他原樣
+///
+/// 撤銷的 token 因此登出得掉（以前一直是「Network error.」、token 留著）；沒推送權限也不再被登出
 async fn settle_auth<T>(
-    _store: &dyn TokenStore,
-    _api_base: &str,
+    store: &dyn TokenStore,
+    api_base: &str,
     done: Result<T>,
-    _credentials: Credentials,
+    credentials: Credentials,
 ) -> Result<T> {
-    done
+    match (credentials.handed_over(), done) {
+        (Some(token), Err(failed @ (KiraError::AuthFailed | KiraError::NetworkError))) => {
+            let asked = match auth::settle_http_client() {
+                Ok(client) => auth::fetch_username_at(&client, api_base, token).await,
+                Err(e) => Err(e),
+            };
+            if matches!(asked, Err(KiraError::AuthFailed)) {
+                let _ = auth::forget_rejected(store, token);
+                Err(KiraError::AuthFailed)
+            } else if matches!(failed, KiraError::AuthFailed) {
+                Err(KiraError::AccessDenied)
+            } else {
+                Err(failed)
+            }
+        }
+        (None, Err(KiraError::AuthFailed)) => Err(KiraError::AccessDenied),
+        (_, done) => done,
+    }
 }
 
 #[tauri::command(rename_all = "snake_case", async)]
@@ -2256,5 +2280,359 @@ mod tests {
             clone_outcome(&err(KiraError::NetworkError), &requested),
             Outcome::Cancelled
         );
+    }
+
+    // ===== push / pull 的認證：GitHub 不收那把 token、或沒給認證方式 =====
+    // mockito 當 git server 與 /user。git 的請求一律 401、帶 Basic challenge（不帶的話 libgit2 不叫 callback，
+    // 量到的是別條路）；libgit2 重送到上限（15 輪）後放棄。token 從 ScriptedStore 讀、網址判斷放行測試 server，
+    // 每條都數 /user 被問幾次
+
+    use crate::github::auth::test_store::ScriptedStore;
+    use mockito::{Matcher, Mock, ServerGuard};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// libgit2 交出的帳密：token 當帳號、x-oauth-basic 當密碼
+    const OLD_BASIC: &str = "Basic b2xkOngtb2F1dGgtYmFzaWM="; // old:x-oauth-basic
+    const NEW_BASIC: &str = "Basic bmV3Ongtb2F1dGgtYmFzaWM="; // new:x-oauth-basic
+    const GIT_PATH: &str = r"^/kira\.git/";
+
+    /// 一個 commit、origin 指向測試 server 的 repo（登記好）：(資料夾, registry, repo_id, 分支)
+    fn repo_on(server_url: &str) -> (TempDir, Arc<RepoRegistry>, String, String) {
+        let dir = init_test_repo();
+        {
+            let repo = Repository::open(dir.path()).unwrap();
+            let sig = git2::Signature::now("test", "test@example.com").unwrap();
+            let tree_id = repo.index().unwrap().write_tree().unwrap();
+            let tree = repo.find_tree(tree_id).unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "init", &tree, &[])
+                .unwrap();
+            repo.remote("origin", &format!("{server_url}/kira.git"))
+                .unwrap();
+        }
+        let branch = Repository::open(dir.path())
+            .unwrap()
+            .head()
+            .unwrap()
+            .shorthand()
+            .unwrap()
+            .to_string();
+        let registry = Arc::new(RepoRegistry::new());
+        let repo_id = open_and_register(&registry, &dir);
+        (dir, registry, repo_id, branch)
+    }
+
+    /// git 的探詢一律 401，至少收到一次；`challenge` = 帶 Basic 的 WWW-Authenticate；`auth` = 只收這種
+    /// Authorization（None = 不看）。不看時不能傳 `Matcher::Any`：mockito 的 header 比對 Any 也要求 header 存在，
+    /// 第一個沒帶認證的請求會對不上、拿到 501，libgit2 根本不叫 callback（量到的是 NETWORK_ERROR，很像重送到上限）。
+    /// 次數一律明寫：沒寫的話 mockito 預設「剛好 1 次」，`matched()` 對 14 次也回 false
+    async fn git_refuses(server: &mut ServerGuard, challenge: bool, auth: Option<Matcher>) -> Mock {
+        git_mock(server, challenge, auth)
+            .expect_at_least(1)
+            .create_async()
+            .await
+    }
+
+    /// 帶著這種 Authorization 的請求一次都不該來
+    async fn git_never_sees(server: &mut ServerGuard, auth: Matcher) -> Mock {
+        git_mock(server, true, Some(auth))
+            .expect(0)
+            .create_async()
+            .await
+    }
+
+    fn git_mock(server: &mut ServerGuard, challenge: bool, auth: Option<Matcher>) -> Mock {
+        let mut mock = server
+            .mock("GET", Matcher::Regex(GIT_PATH.into()))
+            .with_status(401);
+        if let Some(auth) = auth {
+            mock = mock.match_header("authorization", auth);
+        }
+        if challenge {
+            mock = mock.with_header("www-authenticate", r#"Basic realm="GitHub""#);
+        }
+        mock
+    }
+
+    /// /user 帶著 old 被問 `times` 次，回 `status`
+    async fn user_answers(server: &mut ServerGuard, status: usize, times: usize) -> Mock {
+        server
+            .mock("GET", "/user")
+            .match_header("authorization", "Bearer old")
+            .with_status(status)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"login": "octocat"}"#)
+            .expect(times)
+            .create_async()
+            .await
+    }
+
+    /// 走一次傳輸：認證照 `credentials` 建、settle 用 `store` 與 `api_base`（settle 之前先跑 `before_settle`）。
+    /// 回傳結果，與 settle 開始時 store 被讀了幾次（傳輸期間讀了幾次 token）
+    async fn transfer_via<T, C, W>(
+        op: Op,
+        (registry, repo_id): (&Arc<RepoRegistry>, &str),
+        credentials: C,
+        work: W,
+        (store, api_base): (&Arc<ScriptedStore>, &str),
+        before_settle: impl FnOnce() + Send + 'static,
+    ) -> (Result<T>, usize)
+    where
+        T: Send + 'static,
+        C: FnOnce() -> Credentials + Send + 'static,
+        W: FnOnce(&Repository, &Arc<TransportGate>, &Credentials) -> Result<T> + Send + 'static,
+    {
+        use crate::transport_gate::testkit;
+        let (gate, _log) = testkit::gate();
+        let reads = Arc::new(AtomicUsize::new(usize::MAX));
+        let (seen, store, api_base) = (Arc::clone(&reads), Arc::clone(store), api_base.to_string());
+        let result = run_transfer_core(
+            &gate,
+            registry,
+            repo_id,
+            op,
+            credentials,
+            work,
+            move |done, credentials| async move {
+                seen.store(store.loads(), Ordering::SeqCst);
+                before_settle();
+                settle_auth(&*store, &api_base, done, credentials).await
+            },
+        )
+        .await;
+        (result, reads.load(Ordering::SeqCst))
+    }
+
+    /// 測試的認證：token 從 `store` 讀、網址判斷放行測試 server
+    fn reading(store: &Arc<ScriptedStore>) -> impl FnOnce() -> Credentials + Send + 'static {
+        let source: Arc<dyn TokenStore> = Arc::clone(store) as Arc<dyn TokenStore>;
+        move || Credentials::accepting(source, |_| true)
+    }
+
+    fn push_to(
+        branch: &str,
+    ) -> impl FnOnce(&Repository, &Arc<TransportGate>, &Credentials) -> Result<PushResult> + Send + 'static
+    {
+        push_work("origin".into(), branch.into(), false, |_| {})
+    }
+
+    fn pull_from(
+        branch: &str,
+    ) -> impl FnOnce(&Repository, &Arc<TransportGate>, &Credentials) -> Result<PullResult> + Send + 'static
+    {
+        pull_work("origin".into(), branch.into(), |_| {})
+    }
+
+    /// GitHub 一直不收、/user 也說那把不能用：確定是 token 的問題 → 忘掉它、回 AUTH_FAILED（前端照舊登出）
+    #[tokio::test]
+    async fn test_auth_push_refused_and_user_401_forgets_the_token() {
+        let mut server = mockito::Server::new_async().await;
+        let git = git_refuses(&mut server, true, None).await;
+        let user = user_answers(&mut server, 401, 1).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::holding("old"));
+        let (result, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&store),
+            push_to(&branch),
+            (&store, &server.url()),
+            || {},
+        )
+        .await;
+        assert_eq!(result.unwrap_err().code(), "AUTH_FAILED");
+        assert_eq!(store.deletes(), 1);
+        user.assert_async().await;
+        git.assert_async().await;
+    }
+
+    /// GitHub 一直不收、但 /user 收那把（例：repo 存在、這個帳號沒有推送權限）：token 不動、照舊 NETWORK_ERROR
+    #[tokio::test]
+    async fn test_auth_push_refused_but_user_200_keeps_the_token() {
+        let mut server = mockito::Server::new_async().await;
+        let git = git_refuses(&mut server, true, None).await;
+        let user = user_answers(&mut server, 200, 1).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::holding("old"));
+        let (result, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&store),
+            push_to(&branch),
+            (&store, &server.url()),
+            || {},
+        )
+        .await;
+        assert_eq!(result.unwrap_err().code(), "NETWORK_ERROR");
+        assert_eq!(store.deletes(), 0);
+        user.assert_async().await;
+        git.assert_async().await;
+    }
+
+    /// 傳輸結束後、settle 之前有人重新登入：/user 問的是開始時那把（401），存著的已經是新的 → 不刪、AUTH_FAILED
+    /// （前端的登入代號也換了，不會登出）
+    #[tokio::test]
+    async fn test_auth_a_sign_in_between_the_transfer_and_settle_is_not_deleted() {
+        let mut server = mockito::Server::new_async().await;
+        let _git = git_refuses(&mut server, true, None).await;
+        let user = user_answers(&mut server, 401, 1).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::holding("old"));
+        let signed_in = Arc::clone(&store);
+        let (result, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&store),
+            push_to(&branch),
+            (&store, &server.url()),
+            move || signed_in.store("new").unwrap(),
+        )
+        .await;
+        assert_eq!(result.unwrap_err().code(), "AUTH_FAILED");
+        assert_eq!(store.deletes(), 0);
+        user.assert_async().await;
+    }
+
+    /// 401 沒給支援的認證方式：libgit2 不叫 callback、沒交出 token → 不是 token 的錯，不登出、不問 /user。
+    /// macOS / Linux 的 libgit2 回 GIT_EAUTH，這時改回 ACCESS_DENIED；Windows（winhttp）回的碼不同，只斷言前半
+    #[tokio::test]
+    async fn test_auth_a_401_without_a_challenge_is_access_denied_not_a_sign_out() {
+        let mut server = mockito::Server::new_async().await;
+        let _git = git_refuses(&mut server, false, None).await;
+        let user = user_answers(&mut server, 401, 0).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::holding("old"));
+        let (result, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&store),
+            push_to(&branch),
+            (&store, &server.url()),
+            || {},
+        )
+        .await;
+        let code = result.unwrap_err().code();
+        assert_ne!(code, "AUTH_FAILED");
+        #[cfg(not(windows))]
+        assert_eq!(code, "ACCESS_DENIED");
+        assert_eq!(store.deletes(), 0);
+        user.assert_async().await;
+    }
+
+    /// 沒交出 token 的兩種（新舊都一樣）：網址不在清單（正式的判斷只認 GitHub 的 HTTPS）、沒 token → GIT_ERROR、
+    /// 不問 /user
+    #[tokio::test]
+    async fn test_auth_no_token_handed_over_is_a_git_error_without_asking_github() {
+        let mut server = mockito::Server::new_async().await;
+        let _git = git_refuses(&mut server, true, None).await;
+        let user = user_answers(&mut server, 401, 0).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+
+        let holding = Arc::new(ScriptedStore::holding("old"));
+        let source: Arc<dyn TokenStore> = Arc::clone(&holding) as Arc<dyn TokenStore>;
+        let (not_github, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            move || Credentials::github(source),
+            push_to(&branch),
+            (&holding, &server.url()),
+            || {},
+        )
+        .await;
+        assert_eq!(not_github.unwrap_err().code(), "GIT_ERROR");
+
+        let empty = Arc::new(ScriptedStore::new(&[None]));
+        let (no_token, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&empty),
+            push_to(&branch),
+            (&empty, &server.url()),
+            || {},
+        )
+        .await;
+        assert_eq!(no_token.unwrap_err().code(), "GIT_ERROR");
+        assert_eq!(holding.deletes() + empty.deletes(), 0);
+        user.assert_async().await;
+    }
+
+    /// 交出 token 之後才回「不支援的認證方式」（libgit2 的 GIT_EAUTH）、/user 收那把：不是 token 的錯 →
+    /// token 不動、ACCESS_DENIED（不登出）
+    #[tokio::test]
+    async fn test_auth_access_denied_after_handing_the_token_over_keeps_it() {
+        let mut server = mockito::Server::new_async().await;
+        let _anonymous = git_refuses(&mut server, true, Some(Matcher::Missing)).await;
+        let _with_token =
+            git_refuses(&mut server, false, Some(Matcher::Exact(OLD_BASIC.into()))).await;
+        let user = user_answers(&mut server, 200, 1).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::holding("old"));
+        let (result, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&store),
+            push_to(&branch),
+            (&store, &server.url()),
+            || {},
+        )
+        .await;
+        let code = result.unwrap_err().code();
+        assert_ne!(code, "AUTH_FAILED");
+        #[cfg(not(windows))]
+        assert_eq!(code, "ACCESS_DENIED");
+        assert_eq!(store.deletes(), 0);
+        user.assert_async().await;
+    }
+
+    /// pull 也接上：同第一條
+    #[tokio::test]
+    async fn test_auth_pull_refused_and_user_401_forgets_the_token() {
+        let mut server = mockito::Server::new_async().await;
+        let git = git_refuses(&mut server, true, None).await;
+        let user = user_answers(&mut server, 401, 1).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::holding("old"));
+        let (result, _) = transfer_via(
+            Op::Pull,
+            (&registry, &repo_id),
+            reading(&store),
+            pull_from(&branch),
+            (&store, &server.url()),
+            || {},
+        )
+        .await;
+        assert_eq!(result.unwrap_err().code(), "AUTH_FAILED");
+        assert_eq!(store.deletes(), 1);
+        user.assert_async().await;
+        git.assert_async().await;
+    }
+
+    /// 傳輸途中有人重新登入（第二次讀起是 new）：libgit2 重送的每一輪交的都是開始時那把，server 收不到 new；
+    /// token 只在開始時讀一次；/user 問 old、401，存著的已是 new → 不刪
+    #[tokio::test]
+    async fn test_auth_a_sign_in_during_the_transfer_never_reaches_the_server() {
+        let mut server = mockito::Server::new_async().await;
+        let anonymous = git_refuses(&mut server, true, Some(Matcher::Missing)).await;
+        let old = git_refuses(&mut server, true, Some(Matcher::Exact(OLD_BASIC.into()))).await;
+        let new = git_never_sees(&mut server, Matcher::Exact(NEW_BASIC.into())).await;
+        let user = user_answers(&mut server, 401, 1).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::new(&[Some("old"), Some("new")]));
+        let (result, reads_during_transfer) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&store),
+            push_to(&branch),
+            (&store, &server.url()),
+            || {},
+        )
+        .await;
+        // 途中登入的那把一次都沒交出去；開始時那把有
+        new.assert_async().await;
+        old.assert_async().await;
+        anonymous.assert_async().await;
+        assert_eq!(reads_during_transfer, 1);
+        assert_eq!(result.unwrap_err().code(), "AUTH_FAILED");
+        assert_eq!(store.deletes(), 0);
+        user.assert_async().await;
     }
 }

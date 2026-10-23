@@ -1,33 +1,19 @@
 use crate::error::{KiraError, Result};
 use crate::git::diff::DiffResult;
 use crate::github::auth::{
-    self, DeviceCodeResponse, Keychain, PollOutcome, PollResult, TokenStore,
+    self, http_client, DeviceCodeResponse, Keychain, PollOutcome, PollResult, TokenStore,
 };
 use crate::github::patch_parser;
 use crate::github::pr::{self, PullRequest};
 use crate::state::RepoRegistry;
 use futures::stream::{self, StreamExt};
 use serde::Serialize;
-use std::time::Duration;
 use tauri::State;
 
 #[derive(Debug, Serialize)]
 pub struct AuthStatus {
     pub authenticated: bool,
     pub username: Option<String>,
-}
-
-const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Centralized HTTP client with overall request timeout。
-/// `reqwest::Client::new()` 預設沒有 overall timeout——TLS stall / proxy 卡住 / 網路半開
-/// 會讓 `await` 永不返、device flow modal 無響應，使用者只能重啟 app。30 秒對 github.com
-/// 已寬裕，同時把卡死時間 bound 到 user 可感知範圍。
-fn http_client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .timeout(HTTP_TIMEOUT)
-        .build()
-        .map_err(|_| KiraError::NetworkError)
 }
 
 #[tauri::command(rename_all = "snake_case")]
