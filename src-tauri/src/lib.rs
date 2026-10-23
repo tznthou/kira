@@ -4,7 +4,9 @@ mod fs;
 mod git;
 mod github;
 mod state;
+mod transport_gate;
 
+use commands::app::{app_cancel_close, app_close_now};
 use commands::clone_dest::pick_clone_dest;
 use commands::fs::recent_repos_get;
 use commands::git::{
@@ -20,17 +22,32 @@ use commands::github::{
 };
 use git::clone_registry::CloneRegistry;
 use state::{ActiveWatcher, DiffGate, PendingCloneDestLock, RepoRegistry};
+use std::sync::Arc;
+use std::time::Instant;
+use tauri::{Manager, RunEvent, WindowEvent};
+use transport_gate::{AppOutput, CloseDecision, TransportGate};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(RepoRegistry::new())
         .manage(CloneRegistry::new())
         .manage(PendingCloneDestLock::new())
         .manage(ActiveWatcher::new())
         .manage(DiffGate::new())
+        .manage(Arc::new(TransportGate::new()))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // 關視窗（紅色按鈕、⌘W、Windows / Linux 的 × 與 Alt+F4）擋得下來：有 push / pull 在跑就先擋下、
+        // 站牌顯示等待提示。時刻在這裡取（單調時鐘）：防手震量的是兩次 handler 之間的間隔
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let gate = window.state::<Arc<TransportGate>>();
+                if gate.on_close_requested(Instant::now()) == CloseDecision::Block {
+                    api.prevent_close();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             git_pick_and_open_repo,
             git_open_recent_repo,
@@ -61,8 +78,22 @@ pub fn run() {
             pick_clone_dest,
             git_clone_start,
             git_clone_cancel,
+            app_cancel_close,
+            app_close_now,
         ])
-        .setup(|_app| Ok(()))
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .setup(|app| {
+            // 閘要送事件、叫回視窗、結束程式：manage 的時候還沒有 AppHandle，在這裡接上
+            app.state::<Arc<TransportGate>>()
+                .set_output(Box::new(AppOutput(app.handle().clone())));
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+    // ⌘Q / Dock 的結束擋不下來（預設選單的 Quit 是 terminate:）：Exit 時在這裡等在跑的 push / pull 跑完。
+    // Builder::run 不給 callback，所以拆成 build + run
+    app.run(|app, event| {
+        if let RunEvent::Exit = event {
+            app.state::<Arc<TransportGate>>().on_exit();
+        }
+    });
 }

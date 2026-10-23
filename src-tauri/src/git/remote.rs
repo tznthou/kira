@@ -361,13 +361,20 @@ pub struct PushOutcome {
 ///
 /// set_upstream 失敗不 fail push（push 已生效不能 undo），改透過 `PushOutcome.upstream_set`
 /// 結構化回報 caller，由 caller 決定是否提示 user。
-pub fn push<F: FnMut(u32)>(
+///
+/// `enter_local`：寫本機（upstream 設定）之前呼叫一次。回 Err = 程式選了立刻結束，不寫設定、回
+/// `upstream_set: Some(false)`（push 本身已經完成）；回傳的守衛活到寫完。只有要寫設定時才呼叫
+pub fn push<F: FnMut(u32), L, G>(
     repo: &Repository,
     remote_name: &str,
     branch: &str,
     set_upstream: bool,
     mut on_progress: F,
-) -> Result<PushOutcome> {
+    enter_local: L,
+) -> Result<PushOutcome>
+where
+    L: FnOnce() -> Result<G>,
+{
     if repo.state() != RepositoryState::Clean {
         return Err(KiraError::RepositoryNotClean);
     }
@@ -417,6 +424,15 @@ pub fn push<F: FnMut(u32)>(
             // Already configured — leave alone, report success.
             Some(true)
         } else {
+            // 寫本機段（寫 upstream 設定）：程式選了立刻結束就不寫——push 本身已經完成，只是沒追蹤
+            let _local = match enter_local() {
+                Ok(guard) => guard,
+                Err(_) => {
+                    return Ok(PushOutcome {
+                        upstream_set: Some(false),
+                    })
+                }
+            };
             match repo.find_branch(branch, BranchType::Local) {
                 Ok(mut local_branch) => {
                     let upstream_name = format!("{remote_name}/{branch}");
@@ -451,12 +467,19 @@ pub fn push<F: FnMut(u32)>(
 ///
 /// Precondition：working tree 沒有 staged 或 unstaged tracked 變更（untracked 不阻）。
 /// Unborn HEAD 場景：本地 repo 沒任何 commit 時，pull 第一次會建 `refs/heads/{branch}` 指向 remote。
-pub fn pull<F: FnMut(u32)>(
+///
+/// `enter_local`：fetch 之後、寫本機之前呼叫一次。回 Err = 程式選了立刻結束，原樣回傳、不 checkout
+/// （fetch 已經更新了追蹤 ref）；回傳的守衛活到函式結束
+pub fn pull<F: FnMut(u32), L, G>(
     repo: &Repository,
     remote_name: &str,
     branch: &str,
     mut on_progress: F,
-) -> Result<u32> {
+    enter_local: L,
+) -> Result<u32>
+where
+    L: FnOnce() -> Result<G>,
+{
     // 通用 git2::Error → KiraError 轉換；closure 不 capture 任何值故 Copy + Fn，可重複用於每個 .map_err。
     let classify = |e: git2::Error| classify_git_error(&e, RemoteOp::Pull);
 
@@ -495,6 +518,10 @@ pub fn pull<F: FnMut(u32)>(
             Some("kira pull"),
         )
         .map_err(classify)?;
+
+    // 寫本機段從這裡開始（找 ref、checkout、移動分支）：守衛活到函式結束，⌘Q 才會等 checkout 寫完——
+    // 寫一半的工作目錄與沒前進的分支對不上，之後連 Pull 都按不了
+    let _local = enter_local()?;
 
     let remote_ref_name = format!("refs/remotes/{remote_name}/{branch}");
     let remote_ref = repo.find_reference(&remote_ref_name).map_err(classify)?;
@@ -569,6 +596,28 @@ fn count_new_commits(repo: &Repository, target: git2::Oid, hide: Option<git2::Oi
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    // 寫本機段的 hook 一律放行：既有的呼叫不用帶它（本地定義蓋過 use super::* 的 glob import）
+    fn push<F: FnMut(u32)>(
+        repo: &Repository,
+        remote_name: &str,
+        branch: &str,
+        set_upstream: bool,
+        on_progress: F,
+    ) -> Result<PushOutcome> {
+        super::push(repo, remote_name, branch, set_upstream, on_progress, || {
+            Ok(())
+        })
+    }
+
+    fn pull<F: FnMut(u32)>(
+        repo: &Repository,
+        remote_name: &str,
+        branch: &str,
+        on_progress: F,
+    ) -> Result<u32> {
+        super::pull(repo, remote_name, branch, on_progress, || Ok(()))
+    }
 
     fn init_repo() -> (TempDir, Repository) {
         let dir = tempfile::tempdir().unwrap();
@@ -1455,6 +1504,148 @@ mod tests {
         assert_eq!(
             upstream_before, upstream_after,
             "upstream must not be overwritten on subsequent pushes"
+        );
+    }
+
+    // ===== 寫本機段的 hook：程式選了立刻結束時不寫；守衛活到寫完 =====
+
+    /// drop 的當下跑一次檢查：看寫本機段的守衛有沒有活到寫完
+    struct OnDrop<F: FnMut()>(F);
+
+    impl<F: FnMut()> Drop for OnDrop<F> {
+        fn drop(&mut self) {
+            (self.0)()
+        }
+    }
+
+    /// local1 停在 A；local2 推了 B、C 上去：local1 的 pull 會 fast-forward 到 C
+    fn behind_by_two() -> (TempDir, Repository, TempDir, TempDir, String, git2::Oid) {
+        let (d1, local1) = init_test_repo_with_config();
+        let bare_dir = init_bare_remote();
+        add_origin_remote(&local1, &bare_dir);
+        commit_in(&local1, "a.txt", "A", "A");
+        let branch = current_branch(&local1);
+        push(&local1, "origin", &branch, false, |_| {}).unwrap();
+        let (d2, local2) = clone_into_working(&bare_dir);
+        commit_in(&local2, "b.txt", "B", "B");
+        let oid_c = commit_in(&local2, "c.txt", "C", "C");
+        push(&local2, "origin", &branch, false, |_| {}).unwrap();
+        (d1, local1, bare_dir, d2, branch, oid_c)
+    }
+
+    #[test]
+    fn test_pull_refused_at_the_local_section_leaves_head_and_worktree_alone() {
+        let (_d1, local1, _bare, _d2, branch, oid_c) = behind_by_two();
+        let head_before = local1.head().unwrap().target();
+        let result = super::pull(
+            &local1,
+            "origin",
+            &branch,
+            |_| {},
+            || -> Result<()> { Err(KiraError::Cancelled) },
+        );
+        assert!(matches!(result, Err(KiraError::Cancelled)), "{result:?}");
+        assert_eq!(
+            local1.head().unwrap().target(),
+            head_before,
+            "the branch moved"
+        );
+        assert!(
+            !local1.workdir().unwrap().join("c.txt").exists(),
+            "checkout wrote the worktree"
+        );
+        // fetch 已經做完：hook 在 fetch 之後、checkout 之前
+        let tracking = local1
+            .find_reference(&format!("refs/remotes/origin/{branch}"))
+            .unwrap();
+        assert_eq!(tracking.target(), Some(oid_c));
+    }
+
+    #[test]
+    fn test_push_refused_at_the_local_section_does_not_write_the_upstream() {
+        let (_d, repo) = init_test_repo_with_config();
+        let bare_dir = init_bare_remote();
+        add_origin_remote(&repo, &bare_dir);
+        commit_in(&repo, "a.txt", "A", "A");
+        let branch = current_branch(&repo);
+        let outcome = super::push(
+            &repo,
+            "origin",
+            &branch,
+            true,
+            |_| {},
+            || -> Result<()> { Err(KiraError::Cancelled) },
+        )
+        .unwrap();
+        assert_eq!(outcome.upstream_set, Some(false));
+        assert!(
+            !has_upstream_config(&repo, &branch),
+            "the upstream was written"
+        );
+        // push 本身完成了：遠端有這個分支
+        let bare = Repository::open_bare(bare_dir.path()).unwrap();
+        assert!(bare.find_reference(&format!("refs/heads/{branch}")).is_ok());
+    }
+
+    #[test]
+    fn test_pull_keeps_its_local_guard_until_the_branch_has_moved() {
+        let (_d1, local1, _bare, _d2, branch, oid_c) = behind_by_two();
+        let git_dir = local1.path().to_path_buf();
+        let branch_ref = format!("refs/heads/{branch}");
+        let seen = Arc::new(std::sync::Mutex::new(None));
+        let seen_in_guard = Arc::clone(&seen);
+        super::pull(
+            &local1,
+            "origin",
+            &branch,
+            |_| {},
+            move || {
+                Ok(OnDrop(move || {
+                    let repo = Repository::open(&git_dir).unwrap();
+                    *seen_in_guard.lock().unwrap() =
+                        repo.find_reference(&branch_ref).unwrap().target();
+                }))
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            Some(oid_c),
+            "the guard was dropped before the branch moved"
+        );
+    }
+
+    #[test]
+    fn test_push_keeps_its_local_guard_until_the_upstream_is_written() {
+        let (_d, repo) = init_test_repo_with_config();
+        let bare_dir = init_bare_remote();
+        add_origin_remote(&repo, &bare_dir);
+        commit_in(&repo, "a.txt", "A", "A");
+        let branch = current_branch(&repo);
+        let git_dir = repo.path().to_path_buf();
+        let branch_in_guard = branch.clone();
+        let seen = Arc::new(std::sync::Mutex::new(None));
+        let seen_in_guard = Arc::clone(&seen);
+        let outcome = super::push(
+            &repo,
+            "origin",
+            &branch,
+            true,
+            |_| {},
+            move || {
+                Ok(OnDrop(move || {
+                    let repo = Repository::open(&git_dir).unwrap();
+                    *seen_in_guard.lock().unwrap() =
+                        Some(has_upstream_config(&repo, &branch_in_guard));
+                }))
+            },
+        )
+        .unwrap();
+        assert_eq!(outcome.upstream_set, Some(true));
+        assert_eq!(
+            *seen.lock().unwrap(),
+            Some(true),
+            "the guard was dropped before the upstream was written"
         );
     }
 }

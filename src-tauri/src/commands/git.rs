@@ -8,9 +8,11 @@ use crate::git::graph::{self, GraphData};
 use crate::git::remote;
 use crate::git::stage::{self, CommitResult, StageResult};
 use crate::state::{ActiveWatcher, DiffGate, PendingCloneDestLock, RepoEntry, RepoRegistry};
+use crate::transport_gate::{CloneGuard, Op, Outcome, TransportGate};
 use git2::{BranchType, Repository, RepositoryState};
 use serde::Serialize;
 use std::cell::Cell;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -281,7 +283,11 @@ struct GitProgressEvent {
 }
 
 /// 100ms throttle 100% 必發；前端用 stable channel `git-progress` + payload.repo_id filter
-fn make_throttled_emitter(app: AppHandle, repo_id: String, op: &'static str) -> impl FnMut(u32) {
+fn make_throttled_emitter(
+    app: AppHandle,
+    repo_id: String,
+    op: &'static str,
+) -> impl FnMut(u32) + Send + 'static {
     let last = Cell::new(Instant::now() - Duration::from_millis(PROGRESS_THROTTLE_MS * 2));
     move |percent| {
         let now = Instant::now();
@@ -301,22 +307,47 @@ fn make_throttled_emitter(app: AppHandle, repo_id: String, op: &'static str) -> 
     }
 }
 
-fn push_inner(
-    app: &AppHandle,
+/// push / pull 共用：登記（async 層、spawn_blocking 之前，IPC 收下到背景工作開始之間按 ⌘Q 也算得到）→
+/// blocking 執行緒開 repo、等 write_lock、proceed、work → 回到 async 層 settle → 照最後的結果放掉守衛。
+/// 守衛撐到 settle 結束：那段時間畫面還是 Pushing…，先放掉的話按關閉會直接結束、失敗永遠不顯示。
+/// 核心不拿 AppHandle：測試換 gate、registry、work 與 settle
+async fn run_transfer_core<T, W, S, Fut>(
+    gate: &Arc<TransportGate>,
     registry: &RepoRegistry,
     repo_id: &str,
-    remote_name: &str,
-    branch: &str,
-    set_upstream: bool,
-) -> Result<PushResult> {
-    let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
-    let emitter = make_throttled_emitter(app.clone(), repo_id.to_string(), "push");
-    let outcome = remote::push(&repo, remote_name, branch, set_upstream, emitter)?;
-    Ok(PushResult {
-        success: true,
-        upstream_set: outcome.upstream_set,
+    op: Op,
+    work: W,
+    settle: S,
+) -> Result<T>
+where
+    T: Send + 'static,
+    W: FnOnce(&Repository, &Arc<TransportGate>) -> Result<T> + Send + 'static,
+    S: FnOnce(Result<T>) -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let mut guard = gate.register(op)?;
+    let entry = registry.resolve(repo_id)?;
+    let handle = Arc::clone(gate);
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<T> {
+        let repo = open_repo(&entry.canonical_root).map_err(|_| KiraError::RepoNotOpen)?;
+        // 在 blocking 執行緒上排隊，不佔主執行緒；sync 寫入 command 不等這把鎖（try_write，拿不到回 REPO_BUSY）
+        let _write = entry.write_lock.lock().unwrap();
+        handle.proceed()?;
+        work(&repo, &handle)
     })
+    .await
+    .unwrap_or_else(|e| {
+        // release 是 panic = "abort"，走不到這裡；dev / 測試裡的 panic 記下來，守衛照常放掉、算失敗
+        eprintln!("[kira] {} task failed: {e}", op.name());
+        Err(KiraError::Git(git2::Error::from_str(
+            "transfer task failed",
+        )))
+    });
+    let result = settle(result).await;
+    if result.is_ok() {
+        guard.succeed();
+    }
+    result
 }
 
 fn ahead_behind_inner(registry: &RepoRegistry, repo_id: &str) -> Result<remote::AheadBehindInfo> {
@@ -406,20 +437,6 @@ fn checkout_branch_inner(
 fn get_repo_info_inner(registry: &RepoRegistry, repo_id: &str) -> Result<RepoInfo> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
     build_repo_info(&repo, entry.canonical_root.to_string_lossy().into_owned())
-}
-
-fn pull_inner(
-    app: &AppHandle,
-    registry: &RepoRegistry,
-    repo_id: &str,
-    remote_name: &str,
-    branch: &str,
-) -> Result<PullResult> {
-    let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
-    let emitter = make_throttled_emitter(app.clone(), repo_id.to_string(), "pull");
-    let commits_added = remote::pull(&repo, remote_name, branch, emitter)?;
-    Ok(PullResult { commits_added })
 }
 
 /// 唯一的 repo 開啟入口：picker 在 Rust 端，webview 拿不到任意 path 接受面。
@@ -537,27 +554,62 @@ pub fn git_commit(
     commit_inner(&state, &repo_id, &message)
 }
 
-#[tauri::command(rename_all = "snake_case")]
-pub fn git_push(
+/// async：網路等待不再佔主執行緒（視窗拖得動、其他 IPC 收得到）。`rename_all` 不能掉：前端送 repo_id /
+/// set_upstream，掉了的話 build、cargo test、vitest 都抓不到，只有真實 IPC 抓得到
+#[tauri::command(rename_all = "snake_case", async)]
+pub async fn git_push(
     app: AppHandle,
-    state: tauri::State<RepoRegistry>,
+    gate: tauri::State<'_, Arc<TransportGate>>,
+    registry: tauri::State<'_, RepoRegistry>,
     repo_id: String,
     remote: String,
     branch: String,
     set_upstream: bool,
 ) -> Result<PushResult> {
-    push_inner(&app, &state, &repo_id, &remote, &branch, set_upstream)
+    let emitter = make_throttled_emitter(app, repo_id.clone(), "push");
+    let work = move |repo: &Repository, gate: &Arc<TransportGate>| {
+        let outcome = remote::push(repo, &remote, &branch, set_upstream, emitter, || {
+            gate.enter_local()
+        })?;
+        Ok(PushResult {
+            success: true,
+            upstream_set: outcome.upstream_set,
+        })
+    };
+    run_transfer_core(
+        &gate,
+        &registry,
+        &repo_id,
+        Op::Push,
+        work,
+        std::future::ready,
+    )
+    .await
 }
 
-#[tauri::command(rename_all = "snake_case")]
-pub fn git_pull(
+#[tauri::command(rename_all = "snake_case", async)]
+pub async fn git_pull(
     app: AppHandle,
-    state: tauri::State<RepoRegistry>,
+    gate: tauri::State<'_, Arc<TransportGate>>,
+    registry: tauri::State<'_, RepoRegistry>,
     repo_id: String,
     remote: String,
     branch: String,
 ) -> Result<PullResult> {
-    pull_inner(&app, &state, &repo_id, &remote, &branch)
+    let emitter = make_throttled_emitter(app, repo_id.clone(), "pull");
+    let work = move |repo: &Repository, gate: &Arc<TransportGate>| {
+        let commits_added = remote::pull(repo, &remote, &branch, emitter, || gate.enter_local())?;
+        Ok(PullResult { commits_added })
+    };
+    run_transfer_core(
+        &gate,
+        &registry,
+        &repo_id,
+        Op::Pull,
+        work,
+        std::future::ready,
+    )
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -849,9 +901,26 @@ impl Drop for CloneSettleGuard {
     }
 }
 
+/// clone 的結束結果 → 閘的結果：要求過取消就算使用者取消，不管最後的錯誤碼。DNS / TLS 階段還沒有 callback，
+/// 這時按取消，結果是 NETWORK_ERROR——只看 CANCELLED 的話會被當成失敗、無聲取消自動關（對話框也已經自己關了）
+fn clone_outcome(done: &CloneDoneResult, handle: &CloneHandle) -> Outcome {
+    match done {
+        CloneDoneResult::Ok(_) => Outcome::Succeeded,
+        CloneDoneResult::Err(err)
+            if err.code == "CANCELLED"
+                || handle
+                    .cancel_requested
+                    .load(std::sync::atomic::Ordering::Relaxed) =>
+        {
+            Outcome::Cancelled
+        }
+        CloneDoneResult::Err(_) => Outcome::Failed,
+    }
+}
+
 /// Run the clone on a worker thread and emit `clone:done` when settled.
 /// `CloneSettleGuard` (RAII) handles handle removal + dest release on both
-/// the success and panic paths.
+/// the success and panic paths. `gate_guard` 在函式結尾 drop（panic 時照樣 drop、算失敗）
 fn run_clone_background(
     app: AppHandle,
     clone_id: String,
@@ -859,6 +928,7 @@ fn run_clone_background(
     dest_path: PathBuf,
     handle: Arc<CloneHandle>,
     watcher_gen: u64,
+    mut gate_guard: CloneGuard,
 ) {
     let _settle = CloneSettleGuard {
         app: app.clone(),
@@ -888,6 +958,8 @@ fn run_clone_background(
         },
         Err(e) => CloneDoneResult::Err(clone_done_err_from(&e)),
     };
+    // clone_repo 回來之後、守衛 drop 之前記下結果：失敗會取消等待中的自動關，使用者取消的不會
+    gate_guard.set_outcome(clone_outcome(&done, &handle));
 
     let _ = app.emit(
         CLONE_DONE_EVENT,
@@ -932,18 +1004,52 @@ pub async fn git_clone_start(
     app: AppHandle,
     clone_registry: tauri::State<'_, CloneRegistry>,
     pending_lock: tauri::State<'_, PendingCloneDestLock>,
+    gate: tauri::State<'_, Arc<TransportGate>>,
     url: String,
     dest: String,
 ) -> Result<CloneStartResult> {
     let canonical_url = validate_clone_url(&url)?;
     let dest_path = validate_clone_dest(&dest, &pending_lock)?;
+    let clone_id = clone_start_inner(
+        &gate,
+        &clone_registry,
+        dest_path,
+        |clone_id, dest_path, handle, gate_guard| {
+            let watcher_gen = app.state::<ActiveWatcher>().bump_generation();
+            tauri::async_runtime::spawn_blocking(move || {
+                run_clone_background(
+                    app,
+                    clone_id,
+                    canonical_url,
+                    dest_path,
+                    handle,
+                    watcher_gen,
+                    gate_guard,
+                );
+            });
+        },
+    )?;
+    Ok(CloneStartResult { clone_id })
+}
 
+/// `git_clone_start` 驗證之後的那段（不經 AppHandle，測得到接線）。clone 准入在動到目的地之前：程式已決定結束
+/// 就不開始、目的地照原樣；准入之後提早 return 時守衛在這裡 drop、計數照減（否則自動關到重開前都失效）
+fn clone_start_inner<F>(
+    gate: &Arc<TransportGate>,
+    clone_registry: &CloneRegistry,
+    dest_path: PathBuf,
+    spawn: F,
+) -> Result<String>
+where
+    F: FnOnce(String, PathBuf, Arc<CloneHandle>, CloneGuard),
+{
     // Synchronous preflight: platform-noise-aware emptiness. clone_repo also
     // runs this check (defense-in-depth) but failing here returns DestExists
     // directly to the IPC caller rather than racing the clone:done emit.
     if !crate::git::clone::dest_is_effectively_empty(&dest_path)? {
         return Err(KiraError::DestExists);
     }
+    let gate_guard = gate.admit_clone()?;
     crate::git::clone::rm_platform_noise(&dest_path);
 
     // Reserve dest atomically. Concurrent git_clone_start on the same dest
@@ -956,21 +1062,8 @@ pub async fn git_clone_start(
 
     let handle = Arc::new(CloneHandle::new());
     let clone_id = clone_registry.register(Arc::clone(&handle));
-
-    let watcher_gen = app.state::<ActiveWatcher>().bump_generation();
-    let task_clone_id = clone_id.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        run_clone_background(
-            app,
-            task_clone_id,
-            canonical_url,
-            dest_path,
-            handle,
-            watcher_gen,
-        );
-    });
-
-    Ok(CloneStartResult { clone_id })
+    spawn(clone_id.clone(), dest_path, handle, gate_guard);
+    Ok(clone_id)
 }
 
 /// Set `cancel_requested` on the handle. Idempotent: returning `cancelled:false`
@@ -1823,6 +1916,279 @@ mod tests {
         assert!(
             hint.contains("cancel") || hint.contains("finish") || hint.contains("Wait"),
             "hint should mention wait/cancel/finish: got {hint}"
+        );
+    }
+
+    // ===== push / pull 的共用 helper：登記、排隊等鎖、proceed、settle =====
+
+    #[tokio::test]
+    async fn test_transfer_queued_behind_the_lock_is_cancelled_once_the_app_stops() {
+        use crate::transport_gate::testkit;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let registry = Arc::new(RepoRegistry::new());
+        let dir = init_test_repo();
+        let repo_id = open_and_register(&registry, &dir);
+        let (gate, _log) = testkit::gate();
+
+        // 另一個傳輸拿著 write_lock：這次排在它後面
+        let entry = registry.resolve(&repo_id).unwrap();
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            let _held = entry.write_lock.lock().unwrap();
+            held_tx.send(()).unwrap();
+            let _ = release_rx.recv();
+        });
+        held_rx.recv().unwrap();
+
+        let worked = Arc::new(AtomicBool::new(false));
+        let task = {
+            let (gate, registry, repo_id) =
+                (Arc::clone(&gate), Arc::clone(&registry), repo_id.clone());
+            let worked = Arc::clone(&worked);
+            tokio::spawn(async move {
+                let work = move |_: &Repository, _: &Arc<TransportGate>| {
+                    worked.store(true, Ordering::SeqCst);
+                    Ok(())
+                };
+                run_transfer_core(
+                    &gate,
+                    &registry,
+                    &repo_id,
+                    Op::Push,
+                    work,
+                    std::future::ready,
+                )
+                .await
+            })
+        };
+        while gate.peek().running == 0 {
+            tokio::task::yield_now().await;
+        }
+        // ⌘Q：程式決定結束，等在跑的那次
+        let exit = {
+            let gate = Arc::clone(&gate);
+            std::thread::spawn(move || gate.on_exit())
+        };
+        while !gate.peek().stopping {
+            tokio::task::yield_now().await;
+        }
+        drop(release_tx);
+        holder.join().unwrap();
+
+        let result = task.await.unwrap();
+        assert!(matches!(result, Err(KiraError::Cancelled)), "{result:?}");
+        assert!(
+            !worked.load(Ordering::SeqCst),
+            "the push ran after the app decided to stop"
+        );
+        exit.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_transfer_that_panics_is_a_failure_and_still_gives_its_count_back() {
+        use crate::transport_gate::testkit::{self, calls};
+        use crate::transport_gate::CloseDecision;
+
+        let registry = Arc::new(RepoRegistry::new());
+        let dir = init_test_repo();
+        let repo_id = open_and_register(&registry, &dir);
+        let (gate, log) = testkit::gate();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let task = {
+            let (gate, registry, repo_id) =
+                (Arc::clone(&gate), Arc::clone(&registry), repo_id.clone());
+            tokio::spawn(async move {
+                let work = move |_: &Repository, _: &Arc<TransportGate>| -> Result<()> {
+                    go_rx.recv().unwrap();
+                    panic!("push blew up");
+                };
+                run_transfer_core(
+                    &gate,
+                    &registry,
+                    &repo_id,
+                    Op::Push,
+                    work,
+                    std::future::ready,
+                )
+                .await
+            })
+        };
+        while gate.peek().running == 0 {
+            tokio::task::yield_now().await;
+        }
+        // 等待中的關閉：失敗會取消它
+        assert_eq!(
+            gate.on_close_requested(Instant::now()),
+            CloseDecision::Block
+        );
+        go_tx.send(()).unwrap();
+
+        let result = task.await.unwrap();
+        assert_eq!(result.unwrap_err().code(), "GIT_ERROR");
+        assert_eq!(gate.peek().running, 0, "the guard was not dropped");
+        assert!(
+            calls(&log).contains(&"cancelled:push".to_string()),
+            "a panic must count as a failure: {:?}",
+            calls(&log)
+        );
+    }
+
+    #[tokio::test]
+    async fn test_transfer_guard_lasts_until_settle_ends() {
+        use crate::transport_gate::testkit::{self, calls};
+        use crate::transport_gate::CloseDecision;
+
+        let registry = Arc::new(RepoRegistry::new());
+        let dir = init_test_repo();
+        let repo_id = open_and_register(&registry, &dir);
+        let (gate, log) = testkit::gate();
+        let (started_tx, mut started_rx) = tauri::async_runtime::channel::<()>(1);
+        let (release_tx, mut release_rx) = tauri::async_runtime::channel::<()>(1);
+        let task = {
+            let (gate, registry, repo_id) =
+                (Arc::clone(&gate), Arc::clone(&registry), repo_id.clone());
+            tokio::spawn(async move {
+                let work = |_: &Repository, _: &Arc<TransportGate>| Ok(());
+                let settle = move |done: Result<()>| async move {
+                    assert!(done.is_ok());
+                    started_tx.send(()).await.unwrap();
+                    release_rx.recv().await;
+                    Err(KiraError::NetworkError)
+                };
+                run_transfer_core(&gate, &registry, &repo_id, Op::Push, work, settle).await
+            })
+        };
+        started_rx.recv().await.unwrap();
+        // blocking 那段已經結束、settle 還卡著（例：問 /user）：畫面還是 Pushing…，這時按關閉要擋下
+        assert_eq!(
+            gate.on_close_requested(Instant::now()),
+            CloseDecision::Block
+        );
+        release_tx.send(()).await.unwrap();
+
+        assert!(matches!(task.await.unwrap(), Err(KiraError::NetworkError)));
+        assert!(
+            calls(&log).contains(&"cancelled:push".to_string()),
+            "the failure settled after the press must still call the close off: {:?}",
+            calls(&log)
+        );
+    }
+
+    // ===== clone 的准入與結束結果 =====
+
+    #[test]
+    fn test_clone_start_on_a_reserved_dest_gives_the_admission_back() {
+        use crate::transport_gate::testkit;
+        let (gate, _log) = testkit::gate();
+        let registry = CloneRegistry::new();
+        let dest = tempfile::tempdir().unwrap();
+        assert!(registry.try_reserve_dest(dest.path().to_path_buf()));
+        let mut spawned = false;
+        let result =
+            clone_start_inner(&gate, &registry, dest.path().to_path_buf(), |_, _, _, _| {
+                spawned = true
+            });
+        assert!(
+            matches!(result, Err(KiraError::CloneInProgress)),
+            "{result:?}"
+        );
+        assert!(!spawned);
+        assert_eq!(
+            gate.peek().clones,
+            0,
+            "the admission must be given back on the early return"
+        );
+    }
+
+    #[test]
+    fn test_clone_start_after_the_app_decided_to_stop_leaves_the_dest_alone() {
+        use crate::transport_gate::{testkit, CloseDecision};
+        let (gate, _log) = testkit::gate();
+        assert_eq!(
+            gate.on_close_requested(Instant::now()),
+            CloseDecision::Allow
+        );
+        let registry = CloneRegistry::new();
+        let dest = tempfile::tempdir().unwrap();
+        fs::write(dest.path().join(".DS_Store"), b"").unwrap();
+        let mut spawned = false;
+        let result =
+            clone_start_inner(&gate, &registry, dest.path().to_path_buf(), |_, _, _, _| {
+                spawned = true
+            });
+        assert!(matches!(result, Err(KiraError::Cancelled)), "{result:?}");
+        assert!(!spawned);
+        // 准入在動到目的地之前：平台雜檔還在，目的地也沒被佔住
+        assert!(
+            dest.path().join(".DS_Store").exists(),
+            "the dest was cleaned before the admission"
+        );
+        assert!(
+            registry.try_reserve_dest(dest.path().to_path_buf()),
+            "the dest was reserved before the admission"
+        );
+    }
+
+    #[test]
+    fn test_clone_start_hands_an_admitted_clone_to_its_task() {
+        use crate::transport_gate::testkit;
+        let (gate, _log) = testkit::gate();
+        let registry = CloneRegistry::new();
+        let dest = tempfile::tempdir().unwrap();
+        let mut seen = None;
+        let result = clone_start_inner(
+            &gate,
+            &registry,
+            dest.path().to_path_buf(),
+            |_, _, _, guard| {
+                seen = Some(gate.peek().clones);
+                drop(guard);
+            },
+        );
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(
+            seen,
+            Some(1),
+            "the clone must be admitted before its task starts"
+        );
+        assert_eq!(gate.peek().clones, 0);
+    }
+
+    #[test]
+    fn test_clone_outcome_counts_a_requested_cancel_as_a_cancel_whatever_the_error() {
+        use std::sync::atomic::Ordering;
+        let ok = CloneDoneResult::Ok(CloneDoneOk {
+            path: "/tmp/hello-world".to_string(),
+            repo_id: "r".to_string(),
+        });
+        let err = |e: KiraError| CloneDoneResult::Err(clone_done_err_from(&e));
+        let idle = CloneHandle::new();
+        let requested = CloneHandle::new();
+        requested.cancel_requested.store(true, Ordering::Relaxed);
+
+        assert_eq!(clone_outcome(&ok, &idle), Outcome::Succeeded);
+        assert_eq!(
+            clone_outcome(&err(KiraError::Cancelled), &idle),
+            Outcome::Cancelled
+        );
+        assert_eq!(
+            clone_outcome(&err(KiraError::NetworkError), &idle),
+            Outcome::Failed
+        );
+        // clone 本身成功、開 repo 失敗（open_cloned_repo）
+        assert_eq!(
+            clone_outcome(&err(KiraError::NotARepo), &idle),
+            Outcome::Failed
+        );
+        // DNS / TLS 階段按了取消：還沒有 callback 讀到，結果是 NETWORK_ERROR
+        assert!(!requested
+            .cancel_observed_in_callback
+            .load(Ordering::Relaxed));
+        assert_eq!(
+            clone_outcome(&err(KiraError::NetworkError), &requested),
+            Outcome::Cancelled
         );
     }
 }
