@@ -92,8 +92,9 @@ MUTANTS = [
     ("沒 remote 時先看登入",
      '(!shell.remote ? "not-github" : shell.auth !== "in" ? "signed-out" : panel.prs)',
      '(shell.auth !== "in" ? "signed-out" : !shell.remote ? "not-github" : panel.prs)', ["prs-states"]),
+    # 原文只抓 map 那段：5c 在它前面插了 limitStrips(…)，連著 files.length ? 一起抓的舊原文從那時起就對不上
     ("PR 只畫第一個檔",
-     "files.length ? files.map((f) => fileHTML(f)).join(\"\")", "files.length ? files.slice(0, 1).map((f) => fileHTML(f)).join(\"\")",
+     "files.map((f) => fileHTML(f)).join(\"\")", "files.slice(0, 1).map((f) => fileHTML(f)).join(\"\")",
      ["pr-diff", "pr-diff-retry"]),
     ("PR 列表 Retry 不重讀",
      '{ $("panel-prs").focus(); return fetchPRs(); }', '{ $("panel-prs").focus(); return; }', ["prs-retry"]),
@@ -124,9 +125,10 @@ MUTANTS = [
     ("JS 關鍵字少了 await",
      '"as async await break case', '"as async break case', ["diff-code-young"]),
     # Q-T：雙向控制字元標出來（escCode）
-    ("雙向字元照樣生效", r"/[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/g", r"/(?!)/g", ["diff-bidi"]),
+    # 5b 起 escCode 也標 LS / PS（\u2028\u2029）：原文要帶上，少了它們從那時起就對不上
+    ("雙向字元照樣生效", r"/[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c\u2028\u2029]/g", r"/(?!)/g", ["diff-bidi"]),
     # showCommand 的正規式也有隔離字元：只改 escCode 的（帶 /g 的那個）
-    ("隔離字元不標", r"\u2066-\u2069\u200e\u200f\u061c]/g", r"\u200e\u200f\u061c]/g", ["diff-bidi"]),
+    ("隔離字元不標", r"\u2066-\u2069\u200e\u200f\u061c\u2028\u2029]/g", r"\u200e\u200f\u061c\u2028\u2029]/g", ["diff-bidi"]),
     ("hunk 標頭的雙向字元不標", "${escCode(head)}", "${esc(head)}", ["diff-bidi"]),
     ("檔頭路徑的雙向字元不標", "${escCode(p.slice(i + 1))}`;", "${esc(p.slice(i + 1))}`;", ["diff-bidi"]),
     # 5c 第 0 步起 diff 區與 PR 展開共用 limitStrips：兩邊的流程都要叫
@@ -208,6 +210,60 @@ MUTANTS = [
     ("PR 太大當讀取失敗、給 Retry",
      'if (panel.prDiff === "error") return', 'if (panel.prDiff === "error" || panel.prDiff === "large") return',
      ["pr-diff-too-large"]),
+    # 關視窗時有傳輸在跑（2026-10-23）：等待色調、Keep open、Clone 對話框、提示疊在遮罩上、Esc 與 Tab
+    ("等待提示不換色調",
+     'notice.classList.toggle("wait", wait);', 'notice.classList.toggle("wait", false);', ["closing"]),
+    ("等待提示照舊報 alert",
+     'notice.setAttribute("role", wait ? "status" : "alert");', 'notice.setAttribute("role", "alert");', ["closing"]),
+    ("等待提示照舊用失敗的記號",
+     'wait ? "#i-wait" : "#i-bad"', '"#i-bad"', ["closing"]),
+    ("tooltip 沒寫再關一次會怎樣",
+     "notice.title = wait ? `${title} Close the window again to quit now.` :", "notice.title = wait ? title :", ["closing"]),
+    ("等待提示照舊放 ×",
+     "  .notice.wait .notice-x { display: none; }\n", "", ["closing"]),
+    ("等待提示沒有 Keep open",
+     "  .notice.wait .notice-keep { display: inline-flex; }\n", "", ["closing"]),
+    ("Keep open 不收提示",
+     '  $("notice-keep").addEventListener("click", () => clearNotice({ refocus: true }));\n', "", ["closing", "closing-dialog"]),
+    ("提示沒有高過遮罩",
+     "  .notice { position: relative; z-index: 60; }\n", "", ["closing-dialog", "clone-keeps-failure"]),
+    ("只有等待提示高過遮罩（失敗句沉下去）",
+     "  .notice { position: relative; z-index: 60; }\n", "  .notice.wait { position: relative; z-index: 60; }\n",
+     ["clone-keeps-failure"]),
+    (".app 又自成堆疊層（提示出不去）",
+     "  .app {\n    position: relative;\n", "  .app {\n    position: relative; z-index: 1;\n", ["closing-dialog"]),
+    ("打開 Clone 不收等待提示",
+     "    if (waiting()) clearNotice();\n    veil.hidden = false;", "    veil.hidden = false;", ["closing-clone"]),
+    ("打開 Clone 連失敗提示也收",
+     "    if (waiting()) clearNotice();\n    veil.hidden = false;", "    clearNotice();\n    veil.hidden = false;",
+     ["clone-keeps-failure"]),
+    ("Tab 碰不到 Keep open",
+     '...(waiting() ? [$("notice-keep")] : []), ', "", ["closing-dialog"]),
+    # 動工清單第 1 條：照計畫字面「焦點不在對話框裡就不理 Esc」，焦點在頁面上（點過卡片的字或按鈕之後）時 Esc 會失效
+    ("照字面：焦點不在對話框裡就不理 Esc",
+     'if (document.activeElement && document.activeElement.closest("#notice")) return;',
+     "if (!dialog.contains(document.activeElement)) return;", ["closing-dialog-esc"]),
+    ("Esc 在 Keep open 上也關對話框",
+     '      if (document.activeElement && document.activeElement.closest("#notice")) return;\n', "", ["closing-dialog"]),
+    ("Esc 不關對話框",
+     "      e.preventDefault();\n      closeClone();\n", "      e.preventDefault();\n", ["closing-dialog-esc", "clone-dialog"]),
+    ("Tab 交給瀏覽器（會走出對話框）",
+     '    } else if (e.key === "Tab") {\n', "    } else if (false) {\n", ["closing-dialog", "clone-dialog"]),
+    ("Keep open 之後焦點沒回對話框",
+     '  $("notice-keep").addEventListener("click", () => { if (!veil.hidden) cloneUrl.focus(); });\n', "", ["closing-dialog"]),
+    ("開始 clone 不收等待提示",
+     "    if (waiting()) clearNotice();\n    closeClone();", "    closeClone();", ["closing-dialog-start"]),
+    ("點遮罩不關對話框",
+     '  veil.addEventListener("click", (e) => { if (e.target === veil) closeClone(); });\n', "", ["clone-dialog"]),
+    ("點卡片也關對話框",
+     "if (e.target === veil) closeClone();", "closeClone();", ["clone-dialog"]),
+    ("關對話框後焦點沒回 Clone",
+     "    veil.hidden = true;\n    cloneBtn.focus();", "    veil.hidden = true;",
+     ["closing-clone", "clone-dialog", "closing-dialog-esc"]),
+    ("失敗蓋過等待提示時沒換回失敗色調",
+     'notice.classList.toggle("wait", wait);', 'if (wait) notice.classList.add("wait");', ["closing-push"]),
+    ("沒選資料夾也能開始 clone",
+     "!cloneUrl.value.trim() || !cloneDest", "!cloneUrl.value.trim()", ["clone-dialog"]),
 ]
 
 
@@ -217,13 +273,16 @@ def main():
     a = ap.parse_args()
     pick = {int(x) for x in a.only.split(",") if x}
     src = REF.read_text(encoding="utf-8")
+    # 開跑前先把每條原文都數過、一次列出：停在第一條對不上的話，後面整批沒跑也沒人發現（5b、5c 改基準後
+    # 三條原文對不上，2026-10-23 才一條一條撞出來）
+    bad = [f"  {i:3}. {name}: {src.count(old)} times" for i, (name, old, *_) in enumerate(MUTANTS, 1)
+           if (not pick or i in pick) and src.count(old) != 1]
+    if bad:
+        sys.exit("patterns not found exactly once (fix them, then rerun):\n" + "\n".join(bad))
     survived = []
     for i, (name, old, new, *flows) in enumerate(MUTANTS, 1):
         if pick and i not in pick:
             continue
-        n = src.count(old)
-        if n != 1:
-            sys.exit(f"mutant {i} ({name}): pattern found {n} times, expected 1")
         path = REF.parent / f".mut-{i}.html"
         path.write_text(src.replace(old, new), encoding="utf-8")
         try:

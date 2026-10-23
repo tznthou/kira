@@ -76,6 +76,12 @@
      and ?tab=prs; ?fail= also takes checkout, stage, commit and status
      (the status read after a refresh). Phase 5 (2026-10-11): ?state=diff-bidi,
      a diff whose bidirectional controls are named instead of obeyed.
+     Closing while a transfer runs (2026-10-23): the window stays until the
+     push or pull ends, and the sign says so in a waiting tone, with Keep
+     open instead of ×; the sign's notice stands above a dialog's veil in
+     either tone. ?state=closing (a push at 40%) · closing-transfer (it runs
+     in another repo) · closing-dialog (over the Clone dialog, which the
+     sidebar's Clone now opens).
      ------------------------------------------------------------------ */
   :root {
     /* 白雲母摺 — white mica */
@@ -302,7 +308,7 @@
 
   /* ============================== SHELL ============================== */
   .app {
-    position: relative; z-index: 1;
+    position: relative;
     height: 100vh;
     display: grid;
     grid-template-columns: 236px minmax(0, 65fr) minmax(0, 35fr);
@@ -324,8 +330,9 @@
 
   /* overlay title bar: macOS draws the traffic lights over the station sign.
      These copy the real ones as measured with trafficLightPosition {x:17, y:29}
-     (14px, 23px apart; macOS sets the size and spacing, so remeasure after an OS update). */
-  .traffic { position: fixed; z-index: 30; left: 17px; top: 20px; display: flex; gap: 9px; pointer-events: none; }
+     (14px, 23px apart; macOS sets the size and spacing, so remeasure after an OS update).
+     Above a dialog's veil too: macOS draws the real ones over the web view. */
+  .traffic { position: fixed; z-index: 70; left: 17px; top: 20px; display: flex; gap: 9px; pointer-events: none; }
   .traffic i { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 0.5px oklch(0 0 0 / 0.2); }
   .traffic i:nth-child(1) { background: #ff5f57; }
   .traffic i:nth-child(2) { background: #febc2e; }
@@ -425,6 +432,18 @@
   .notice-x { width: 24px; height: 24px; flex: none; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--danger); display: inline-flex; align-items: center; justify-content: center; transition: background-color var(--t-hover) ease-out; }
   .notice-x:hover { background: color-mix(in oklab, currentColor 14%, transparent); }
   .notice-x svg { width: 12px; height: 12px; }
+  /* above a dialog's veil (50), in either tone: a close that seems to do nothing gets pressed again, and that one
+     quits now; a failure that comes while a dialog is open (one that calls a waiting close off among them) has to be
+     read, not guessed at under the veil (2026-10-23) */
+  .notice { position: relative; z-index: 60; }
+  /* closing the window while a push or pull runs: the window waits for it, and the sign says so in the waiting
+     tone — a status, not an alarm. Keep open instead of ×: an × reads as "close" and would call the close off */
+  .notice.wait { background: var(--warning-bg); color: var(--warning); }
+  .notice.wait .notice-text b { color: var(--warning); }
+  .notice.wait .notice-x { display: none; }
+  .notice-keep { display: none; align-items: center; height: 24px; flex: none; padding: 0 8px; border: 0; border-radius: 3px; background: transparent; color: var(--warning); font-size: 13px; font-weight: calc(600 + var(--fwd)); white-space: nowrap; transition: background-color var(--t-hover) ease-out; }
+  .notice-keep:hover { background: color-mix(in oklab, currentColor 14%, transparent); }
+  .notice.wait .notice-keep { display: inline-flex; }
   .has-notice .station, .has-notice .youare { display: none; }
 
   /* ============================== SIDEBAR — the line legend ============================== */
@@ -684,6 +703,24 @@
   .sk-pr { display: grid; gap: 9px; padding: 12px 8px 13px 30px; }
   .sk-pr i:last-child { height: 10px; }
 
+  /* ============================== DIALOG — Clone, at the root beside .app (where the app mounts it) ==============================
+     The veil is the app's: the ground at 70%, mixed the way Tailwind's bg-app-bg/70 is. .app makes no stacking context of
+     its own, so the veil covers its layers (≤ 25) and the sign's notice (60) stands above it */
+  .veil { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; background: color-mix(in oklab, var(--ground) 70%, transparent); }
+  .veil[hidden] { display: none; }
+  .dialog { width: 100%; max-width: 448px; border-radius: var(--r-sheet); background: var(--sheet-hi); box-shadow: var(--tip-shadow); }
+  .dialog-title { margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--hairline-soft); font-size: 14px; font-weight: calc(650 + var(--fwd)); }
+  .dialog-body { display: grid; gap: 14px; padding: 14px 16px 16px; }
+  .field { display: grid; gap: 6px; min-width: 0; }
+  .field-label { font-size: 12.5px; color: var(--ink-3); }
+  .input { appearance: none; width: 100%; height: 30px; margin: 0; padding: 0 10px; border: 1px solid var(--control); border-radius: 5px; background: var(--input-bg); font: inherit; font-size: 13px; color: var(--ink); transition: border-color var(--t-hover) ease-out, box-shadow var(--t-hover) ease-out; }
+  .input::placeholder { color: var(--ink-3); }
+  .input:focus { outline: none; border-color: var(--line); box-shadow: 0 0 0 3px var(--focus-glow); }
+  .dest { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .dest-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--ink-3); }
+  .dest-path.chosen { font-family: var(--type-mono); font-size: 12px; color: var(--ink-2); }
+  .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--hairline-soft); }
+
   /* motion that moves, scales or turns runs only when nobody asked for less */
   @media (prefers-reduced-motion: no-preference) {
     .tip { transition: opacity 160ms ease-out, transform 160ms ease-out; }
@@ -757,6 +794,7 @@
       <svg class="notice-mark" aria-hidden="true"><use href="#i-bad"/></svg>
       <span class="notice-text" id="notice-text"></span>
       <button class="notice-x" id="notice-x" type="button" aria-label="Dismiss" title="Dismiss"><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+      <button class="notice-keep" id="notice-keep" type="button">Keep open</button>
     </div>
     <div class="tools">
       <button class="btn" id="pull" title="Pull from origin"><svg aria-hidden="true"><use href="#i-down"/></svg><span class="label">Pull</span><span class="count in" id="behind" style="display:none">0</span></button>
@@ -793,7 +831,7 @@
     </section>
     <footer class="side-foot">
       <button class="btn">Open</button>
-      <button class="btn">Clone</button>
+      <button class="btn" id="clone">Clone</button>
     </footer>
   </aside>
 
@@ -869,6 +907,24 @@
     <div class="diff-scroll" id="diff" role="region" aria-label="Diff" tabindex="-1"></div>
   </section>
 
+</div>
+
+<!-- ============================== CLONE — a dialog at the root, beside .app (where the app mounts it) ============================== -->
+<div class="veil" id="clone-veil" hidden>
+  <div class="dialog" id="clone-dialog" role="dialog" aria-modal="true" aria-labelledby="clone-title">
+    <h2 class="dialog-title" id="clone-title">Clone repository</h2>
+    <div class="dialog-body">
+      <label class="field"><span class="field-label">Repository URL</span><input class="input" id="clone-url" type="url" placeholder="https://github.com/owner/repo.git" autocomplete="off" spellcheck="false"></label>
+      <div class="field">
+        <span class="field-label">Destination folder</span>
+        <div class="dest"><button class="btn" id="clone-pick" type="button">Choose folder…</button><span class="dest-path" id="clone-dest">No folder selected</span></div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn" id="clone-close" type="button">Close</button>
+      <button class="btn primary" id="clone-go" type="button" disabled>Clone</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -2069,9 +2125,16 @@
   let noticeFrom = null;
   // copy: a bold verdict and one short next step, ≤ the room the sign has at 1200px signed out
   // from: the button to give the focus back to, or a function that finds it (a row redrawn since)
-  function showNotice(title, detail, from) {
+  function showNotice(title, detail, from, tone = "fail") {
+    // the waiting tone (a close that waits for a transfer) is a status; a failure is an alert
+    const wait = tone === "wait";
     $("notice-text").innerHTML = `<b>${esc(title)}</b>${detail ? " " + esc(detail) : ""}`;
-    notice.title = detail ? `${title} ${detail}` : title;
+    // waiting, the sign says only what will happen: what closing again does fits nowhere at 1200 beside Keep open,
+    // so it is in the tooltip (closing again is what an impatient hand does anyway, and it does what that hand wants)
+    notice.title = wait ? `${title} Close the window again to quit now.` : detail ? `${title} ${detail}` : title;
+    notice.classList.toggle("wait", wait);
+    notice.setAttribute("role", wait ? "status" : "alert");
+    notice.querySelector(".notice-mark use").setAttribute("href", wait ? "#i-wait" : "#i-bad");
     noticeFrom = from || null;
     root.classList.add("has-notice");
     notice.classList.remove("enter"); void notice.offsetWidth; notice.classList.add("enter");
@@ -2084,6 +2147,62 @@
     noticeFrom = null;
   }
   $("notice-x").addEventListener("click", () => clearNotice({ refocus: true }));
+  // Keep open calls the close off (the app tells the backend): the window stays, the transfer runs on
+  $("notice-keep").addEventListener("click", () => clearNotice({ refocus: true }));
+
+  /* ---------- clone: a dialog at the root, beside .app (where the app mounts it) ---------- */
+  const veil = $("clone-veil"), dialog = $("clone-dialog"), cloneBtn = $("clone"), cloneUrl = $("clone-url"), cloneGo = $("clone-go");
+  let cloneDest = null;
+  const waiting = () => root.classList.contains("has-notice") && notice.classList.contains("wait");
+  const syncCloneGo = () => { cloneGo.disabled = !cloneUrl.value.trim() || !cloneDest; };
+  function openClone() {
+    // opening a dialog is starting something else: a close that waits is called off (the app tells the backend)
+    if (waiting()) clearNotice();
+    veil.hidden = false;
+    cloneUrl.focus();
+  }
+  function closeClone() {
+    veil.hidden = true;
+    cloneBtn.focus();
+  }
+  // Tab stays in the dialog, and reaches Keep open while the waiting notice stands above it. Every step is moved
+  // by hand: the notice is outside the dialog, before it in the page
+  const cloneStops = () => [...(waiting() ? [$("notice-keep")] : []), ...dialog.querySelectorAll("input, button:not([disabled])")];
+  window.addEventListener("keydown", (e) => {
+    if (veil.hidden) return;
+    if (e.key === "Escape") {
+      // Esc closes the dialog (in the app that cancels a clone in progress), but not from the notice: someone on Keep
+      // open means the notice, and closing the dialog there would cancel their clone while the close still waits to
+      // quit. Anywhere else it closes — the page too, where a click on the card's text or a button leaves the focus
+      // (WebKit does not focus a clicked button)
+      if (document.activeElement && document.activeElement.closest("#notice")) return;
+      e.preventDefault();
+      closeClone();
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      const stops = cloneStops(), i = stops.indexOf(document.activeElement), n = stops.length;
+      stops[i < 0 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? n - 1 : 1)) % n].focus();
+    }
+  });
+  cloneBtn.addEventListener("click", openClone);
+  $("clone-close").addEventListener("click", closeClone);
+  veil.addEventListener("click", (e) => { if (e.target === veil) closeClone(); });
+  // Keep open over the dialog: its button is gone, so the focus goes back into the dialog
+  $("notice-keep").addEventListener("click", () => { if (!veil.hidden) cloneUrl.focus(); });
+  cloneUrl.addEventListener("input", syncCloneGo);
+  $("clone-pick").addEventListener("click", () => {
+    // the app opens the system's folder picker; the demo picks a folder beside the open repo
+    cloneDest = document.querySelector(".st-path").title.replace(/[^/]+$/, "Hello-World");
+    const dest = $("clone-dest");
+    Object.assign(dest, { textContent: cloneDest.replace(/^\/Users\/[^/]+/, "~"), title: cloneDest });
+    dest.classList.add("chosen");
+    syncCloneGo();
+  });
+  cloneGo.addEventListener("click", () => {
+    // starting a clone calls a waiting close off too; the app clones and opens what it cloned, the demo stops here
+    if (waiting()) clearNotice();
+    closeClone();
+  });
 
   /* ---------- tabs ---------- */
   const tabs = [$("tab-changes"), $("tab-prs")];
@@ -2649,6 +2768,22 @@
     else if (s === "signed-out") shell.auth = "out";
     else if (s === "connecting") shell.auth = "connecting";
     else if (s === "account-menu") setMenu(true);
+    // ---------- closing the window while a transfer runs (2026-10-23): it waits, and the sign says so ----------
+    else if (s === "closing") {
+      // a push at 40% when you closed the window: it closes itself when the push ends; closing again quits now
+      setBusy("push");
+      pushBtn.querySelector(".label").textContent = "40%";
+      if (!reduce.matches) {
+        carriage.classList.add("run");
+        carriage.style.transform = `translateX(${(0.4 * (carriage.parentElement.clientWidth - 18)).toFixed(1)}px)`;
+      }
+      showNotice("Closing after the push.", "", null, "wait");
+    }
+    // the same after switching repos: the push runs in the other one (or a clone runs), so the sign cannot say
+    // which transfer it waits for, and this repo's buttons are free
+    else if (s === "closing-transfer") showNotice("Closing after the transfer.", "", null, "wait");
+    // Clone opened during the push, then the window closed: the notice stands above the dialog's veil
+    else if (s === "closing-dialog") { openClone(); applyState("closing"); }
     else if (NOTICES[s]) {
       if (s === "error-auth") shell.auth = "out";
       showNotice(...NOTICES[s]);

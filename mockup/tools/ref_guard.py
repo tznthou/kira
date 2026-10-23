@@ -27,7 +27,9 @@ DEFAULT_PARAMS = ",".join(f"theme={t}&chrome=0{extra}" for extra in ("", "&on=ma
 # 已認可的全部狀態（0b 殼層批 2026-10-05 + graph 狀態與走線 2026-10-08 + 側欄 / 右欄 / diff（P5）起）：每批改基準後跑
 # --approved，必須全 0 px。新狀態定案後加進來；routes 不在內（它就是要拿來當「只有新版認得」的對照組）
 SHELL_STATES = ["error-push", "error-pull", "error-refresh", "error-open", "error-auth", "error-signout", "behind", "diverged",
-                "no-upstream", "no-remote", "detached", "signed-out", "connecting", "account-menu"]
+                "no-upstream", "no-remote", "detached", "signed-out", "connecting", "account-menu",
+                # 關視窗時有傳輸在跑（子超 2026-10-23 Safari 認可）：等待提示、通用句、疊在 Clone 對話框的遮罩上
+                "closing", "closing-transfer", "closing-dialog"]
 GRAPH_STATES = ["loading", "empty", "young", "new-branch", "head-beyond", "lodger", "long-refs"]
 PANEL_STATES = ["opening", "pruned", "conflict", "many-changes", "changes-error", "diff-empty", "diff-error", "diff-limits",
                 "diff-many", "error-checkout", "error-commit",

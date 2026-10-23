@@ -55,6 +55,17 @@
   const codeLine = (part) => [...$("diff").querySelectorAll(".dl code")].find((c) => c.textContent.includes(part));
   const tokens = (code) => (code ? [...code.querySelectorAll("span")].map((s) => `${s.className}:${s.textContent}`).join(" ") : null);
   const hunkHeads = () => [...$("diff").querySelectorAll(".hunk-head")].map(text);
+  // closing while a transfer runs (2026-10-23): the notice's tone, the Clone dialog, and what stands on top
+  const tab = (shift = false) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: shift, bubbles: true }));
+  const waitTone = () => $("notice").classList.contains("wait");
+  const markOf = () => $("notice").querySelector(".notice-mark use").getAttribute("href");
+  const dialogOpen = () => !$("clone-veil").hidden;
+  const typeUrl = (s) => { const u = $("clone-url"); u.value = s; u.dispatchEvent(new Event("input", { bubbles: true })); };
+  // where a click at the middle of el lands: on el itself, or on what is laid over it (by id, else the first class)
+  const onTop = (el) => {
+    const r = el.getBoundingClientRect(), hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    return !hit ? null : hit === el || el.contains(hit) ? "itself" : hit.id || String(hit.className).split(" ")[0] || hit.tagName;
+  };
 
   if (flow === "push") {
     eq("push enabled at rest", $("push").disabled, false);
@@ -582,6 +593,122 @@
     eq("…and nothing is left to break the row", lsCode ? lsCode.textContent.includes(String.fromCharCode(0x2028)) : null, false);
     // (rounded: the marker's inline box adds a twentieth of a pixel; a second row would add twenty)
     eq("…so the separator's row is one row, as tall as the next line's", Math.round(rowHeight(lsCode)), Math.round(rowHeight(codeLine("await listPRs"))));
+  // ---------------- closing the window while a transfer runs (2026-10-23) ----------------
+  } else if (flow === "closing") {
+    // a push runs and you closed the window: it waits, and the sign says so in the waiting tone
+    eq("the notice stands", noticeOn(), true);
+    eq("in the waiting tone", waitTone(), true);
+    eq("a status, not an alert", $("notice").getAttribute("role"), "status");
+    eq("the waiting mark", markOf(), "#i-wait");
+    eq("it says only what will happen", noticeText(), "Closing after the push.");
+    eq("what closing again does is in the tooltip", $("notice").title, "Closing after the push. Close the window again to quit now.");
+    eq("Keep open, a text button", visible($("notice-keep")) && $("notice-keep").textContent, "Keep open");
+    eq("no ×: it reads as close", shown($("notice-x")), false);
+    eq("the push runs on", label("push"), "40%");
+    eq("…and Push waits", $("push").disabled, true);
+    $("notice-keep").click();
+    eq("Keep open takes the notice down", noticeOn(), false);
+    ok("the station is back", shown(document.querySelector(".youare")), "youare hidden");
+  } else if (flow === "closing-push") {
+    // ?state=closing-transfer&fail=push: the transfer it waits for runs in another repo, so this repo's Push is free
+    eq("the waiting notice names no transfer", waitTone() && noticeText(), "Closing after the transfer.");
+    eq("Push is free", $("push").disabled, false);
+    $("push").click();
+    eq("starting a push takes the waiting notice down", noticeOn(), false);
+    run(3000);
+    // the push fails, and its notice is a failure — not the waiting tone it replaced
+    eq("the push's failure", noticeOn() && noticeText(), "Push failed. Authentication required.");
+    eq("…in the failure tone", waitTone(), false);
+    eq("…an alert", $("notice").getAttribute("role"), "alert");
+    eq("…with the failure mark", markOf(), "#i-bad");
+    eq("…its ×", shown($("notice-x")), true);
+    eq("…and no Keep open", visible($("notice-keep")), false);
+  } else if (flow === "closing-clone") {
+    // ?state=closing: opening a dialog is starting something else, so the close that waits is called off
+    $("clone").click();
+    eq("opening Clone takes the waiting notice down", noticeOn(), false);
+    eq("the dialog is open", dialogOpen(), true);
+    eq("…a modal dialog", `${$("clone-dialog").getAttribute("role")}/${$("clone-dialog").getAttribute("aria-modal")}`, "dialog/true");
+    ok("…with the focus in the URL field", focusIs($("clone-url")), act());
+    $("clone-close").click();
+    eq("Close closes it", dialogOpen(), false);
+    ok("…and the focus is back on Clone", focusIs($("clone")), act());
+  } else if (flow === "clone-keeps-failure") {
+    // ?state=error-push: a failure is not called off by a dialog; it stays until dismissed or the next op starts
+    $("clone").click();
+    eq("the failure notice stays", noticeOn() && noticeText(), "Push rejected. Pull first.");
+    eq("the dialog is open", dialogOpen(), true);
+    // in either tone the notice stands above the veil: a failure under it would only be guessed at (2026-10-23)
+    eq("the failure stands above the veil too", onTop($("notice")), "itself");
+  } else if (flow === "closing-dialog") {
+    // Clone opened during the push, then the window closed: the notice stands above the dialog's veil
+    eq("the dialog is open", dialogOpen(), true);
+    eq("the waiting notice stands", noticeOn() && waitTone(), true);
+    eq("a click on the notice lands on it, above the veil", onTop($("notice")), "itself");
+    eq("the toolbar beside it is under the veil", onTop($("push")), "clone-veil");
+    ok("the focus starts in the URL field", focusIs($("clone-url")), act());
+    $("clone-close").focus();
+    tab();
+    ok("Tab from the dialog's last stop reaches Keep open", focusIs($("notice-keep")), act());
+    tab();
+    ok("…and goes on into the dialog", focusIs($("clone-url")), act());
+    tab(true);
+    ok("Shift+Tab from the dialog's first stop reaches Keep open", focusIs($("notice-keep")), act());
+    tab(true);
+    ok("…and wraps to the dialog's last stop", focusIs($("clone-close")), act());
+    $("notice-keep").focus();
+    key($("notice-keep"), "Escape");
+    eq("Esc on Keep open leaves the dialog open", dialogOpen(), true);
+    eq("…and the notice", noticeOn(), true);
+    $("notice-keep").click();
+    eq("Keep open takes the notice down", noticeOn(), false);
+    eq("…and leaves the dialog", dialogOpen(), true);
+    ok("…with the focus back in it", focusIs($("clone-url")), act());
+    $("clone-close").focus();
+    tab();
+    ok("without the notice, Tab stays in the dialog", focusIs($("clone-url")), act());
+  } else if (flow === "closing-dialog-esc") {
+    // the focus on the page — where a click on the card's text or a button leaves it (WebKit does not focus a clicked
+    // button): Esc closes the dialog. Ignoring Esc whenever the focus is outside the dialog would leave it dead here
+    document.activeElement.blur();
+    ok("the focus is on the page", document.activeElement === document.body, act());
+    key(document.body, "Escape");
+    eq("Esc closes the dialog", dialogOpen(), false);
+    eq("the close still waits", noticeOn() && waitTone(), true);
+    ok("the focus is back on Clone", focusIs($("clone")), act());
+  } else if (flow === "closing-dialog-start") {
+    // ?state=closing-dialog: starting a clone is starting something else too
+    typeUrl("https://github.com/octocat/Hello-World.git");
+    $("clone-pick").click();
+    eq("Clone can start", $("clone-go").disabled, false);
+    $("clone-go").click();
+    eq("starting the clone takes the waiting notice down", noticeOn(), false);
+    eq("the demo closes the dialog (the app clones and opens it)", dialogOpen(), false);
+  } else if (flow === "clone-dialog") {
+    // the sidebar's Clone opens a dialog at the root, beside .app (where the app mounts it)
+    const go = $("clone-go");
+    $("clone").click();
+    eq("Clone opens the dialog", dialogOpen(), true);
+    eq("…titled", text($("clone-title")), "Clone repository");
+    eq("Clone waits for a URL and a folder", go.disabled, true);
+    typeUrl("https://github.com/octocat/Hello-World.git");
+    eq("…a URL is not enough", go.disabled, true);
+    eq("no folder yet", text($("clone-dest")), "No folder selected");
+    $("clone-pick").click();
+    eq("the folder beside the open repo, said as a path", text($("clone-dest")), "~/Documents/Hello-World");
+    eq("…its full path in the title", $("clone-dest").title, "/Users/kira/Documents/Hello-World");
+    eq("then Clone can start", go.disabled, false);
+    go.focus();
+    tab();
+    ok("Tab wraps inside the dialog", focusIs($("clone-url")), act());
+    $("clone-dialog").click();
+    eq("a click on the card leaves it open", dialogOpen(), true);
+    $("clone-veil").click();
+    eq("a click on the veil closes it", dialogOpen(), false);
+    ok("…the focus back on Clone", focusIs($("clone")), act());
+    $("clone").click();
+    key($("clone-url"), "Escape");
+    eq("Esc in the dialog closes it", dialogOpen(), false);
   } else if (flow === "panel-static") {
     // one check per drawn state (?state= in the url)
     const s = new URLSearchParams(location.search).get("state");

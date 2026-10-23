@@ -2,6 +2,10 @@
 // 用法：wk-shot "<基準>?state=signed-out,diverged,error-auth" 1200 800 - notice-fit.js ready
 // 最擠的情境 = 最窄視窗 + 帳號位最寬（未登入）+ Pull 帶落後計數（#pull 沒有 min-width）；
 // 少了任一項都會量出錯誤的「fits」（2026-10-05 獨立審查抓到）
+// 等待色調（關視窗時有傳輸在跑，2026-10-23）的文字鈕 Keep open 比 × 寬，文字框比較窄：載入的提示是等待色調時
+// 量 W 那組，網址換成 ?state=signed-out,diverged,closing（push 進行中）或 …,closing-transfer（工具列閒著）
+// room = 放得下時離被截還有多少：工具列左緣 − 站牌的 gap − 提示右緣（文字框會長到剛好容下內容，放得下時
+// scrollWidth − clientWidth 恆為 0，量不出餘裕）
 
 (() => {
   const C = [
@@ -40,12 +44,24 @@
     ["Commit failed.", ""],
     ["Commit failed.", "Set your git name and email."],
   ];
+  // 2026-10-23 子超定只留結論句：帶「Close the window again to quit now.」在 1200 最擠情境截 144–210px，
+  // 那句改放 tooltip
+  const W = [
+    ["Closing after the push.", ""],
+    ["Closing after the pull.", ""],
+    ["Closing after the transfer.", ""],
+  ];
+  const n = document.getElementById("notice");
   const t = document.getElementById("notice-text");
+  const tools = document.querySelector(".tools");
+  const gap = parseFloat(getComputedStyle(n.parentElement).columnGap);
+  const wait = n.classList.contains("wait");
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-  return C.map(([a, b]) => {
+  return `(${wait ? "waiting tone, Keep open" : "failure tone, ×"})\n` + (wait ? W : C).map(([a, b]) => {
     // 與基準 showNotice 相同：標題與說明之間有一個空格（第一版漏了它，量出來偏寬鬆）
     t.innerHTML = `<b>${esc(a)}</b>${b ? " " + esc(b) : ""}`;
     const over = t.scrollWidth - t.clientWidth;
-    return `${over > 0 ? "CUT " + String(over).padStart(3) + "px" : "fits      "}  ${a} ${b}`;
+    const room = tools.getBoundingClientRect().left - gap - n.getBoundingClientRect().right;
+    return `${over > 0 ? "CUT " + String(over).padStart(3) + "px      " : "fits room " + room.toFixed(1).padStart(5) + "px"}  ${a} ${b}`;
   }).join("\n") + `\n(text box ${t.clientWidth}px)`;
 })()

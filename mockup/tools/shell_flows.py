@@ -83,6 +83,15 @@ FLOWS = [
     ("diff-bidi", "state=diff-bidi"),
     # 5b step 7：?diffat=<路徑> 把 diff 捲到那個檔（比對截圖才拍得到第一屏以下）
     ("diff-at", "state=diff-limits&diffat=src-tauri/capabilities/default.json"),
+    # 關視窗時有傳輸在跑（2026-10-23）：等待色調與 Keep open、誰收掉它、Clone 對話框、提示疊在遮罩上、Esc
+    ("closing", "state=closing"),
+    ("closing-push", "state=closing-transfer&fail=push"),
+    ("closing-clone", "state=closing"),
+    ("clone-keeps-failure", "state=error-push"),
+    ("closing-dialog", "state=closing-dialog"),
+    ("closing-dialog-esc", "state=closing-dialog"),
+    ("closing-dialog-start", "state=closing-dialog"),
+    ("clone-dialog", ""),
 ]
 
 
