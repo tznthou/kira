@@ -11,6 +11,7 @@ import {
   type CloneProgressPayload,
   type RepoOpenResult,
 } from "@/lib/tauri";
+import { useRepoStore } from "@/stores/repoStore";
 
 // State machine — 6 階段（plan v3 Section 5）：
 //
@@ -78,6 +79,14 @@ export interface UseCloneFlowResult {
 // listener payload，避免 reopen modal 看到上一輪的 in-flight 殘留。
 export function useCloneFlow({ open, onOpened }: UseCloneFlowOptions): UseCloneFlowResult {
   const [state, setState] = useState<CloneFlowState>({ kind: "idle" });
+
+  // 有 clone 在跑（全域）：關視窗的等待提示據此不說是哪一種傳輸——自動關也等 clone（useCloseEvents）
+  const running =
+    state.kind === "starting" || state.kind === "in-flight" || state.kind === "cancelling" || state.kind === "opening";
+  useEffect(() => {
+    useRepoStore.setState({ cloneInFlight: running });
+    return () => useRepoStore.setState({ cloneInFlight: false });
+  }, [running]);
 
   // Mirror onOpened in a ref so the listener closure always calls the
   // latest callback without re-attaching the listener on every render.

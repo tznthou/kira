@@ -370,6 +370,28 @@ export function pullBranch(
   });
 }
 
+// --- 關視窗時有傳輸在跑（後端擋下第一次關閉、等傳輸結束才關）---
+
+/** transport:close-pending / transport:close-ready 的 payload：這一輪的序號 */
+export interface CloseRoundEvent {
+  close_id: number;
+}
+
+/** transport:close-cancelled 的 payload：以失敗結束、取消了等待中關閉的是哪一種 */
+export interface CloseCancelledEvent {
+  op: "push" | "pull" | "clone";
+}
+
+/** 等待提示不見了（Keep open、使用者發起的操作、失敗句蓋過去…）：取消那一輪的自動關。後端只清同一輪 */
+export function cancelPendingClose(closeId: number): Promise<void> {
+  return invoke<void>("app_cancel_close", { close_id: closeId });
+}
+
+/** 站牌還是那一輪的等待提示：確認自動關。後端在鎖裡重查（同一輪、全部結束、還沒決定結束）才結束 */
+export function confirmClose(closeId: number): Promise<void> {
+  return invoke<void>("app_close_now", { close_id: closeId });
+}
+
 // push / pull 失敗 → 站牌提示的文案（v8 0b §3）。verb 照按鈕上的字（沒有 upstream 時是 Publish）；
 // 元件層不解碼錯誤碼（同 commitNotice）
 export function transportErrorNotice(

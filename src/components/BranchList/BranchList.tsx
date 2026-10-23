@@ -71,6 +71,8 @@ export function BranchList({ routes, head }: { routes: RouteMap | null; head: He
   const [retried, setRetried] = useState(0);
 
   const openDialog = (spec: DialogSpec) => {
+    // 打開全窗對話框 = 使用者開始做別的事：等待中的關閉跟著取消（失敗提示留著）
+    useNoticeStore.getState().clearWaiting();
     const id = ++dialogSeq.current;
     activeDialog.current = id;
     setCreateError(null);
@@ -99,11 +101,17 @@ export function BranchList({ routes, head }: { routes: RouteMap | null; head: He
     return { local: sorted(all.filter((b) => !b.is_remote)), remote: sorted(all.filter((b) => b.is_remote)) };
   }, [branches]);
 
-  // 其他本機分支的 ↑↓：一次最多 20 個，沒有的才讀
+  // 其他本機分支的 ↑↓：一次最多 20 個，沒有的才讀。背景 refresh 跑到一半傳輸開始了（清單在那之後才回來）：stats 是
+  // 主執行緒上的 sync 讀取，會拖慢關閉的防手震，先不讀、記成欠一次（全部結束時的補刷會重讀）。使用者發起的照讀
   useEffect(() => {
     if (local.length === 0) return;
     const missing = local.filter((b) => branchStats[b.name] === undefined).map((b) => b.name);
     if (missing.length === 0) return;
+    const s = useRepoStore.getState();
+    if (s.transfersInFlight > 0 && s.refreshing && s.refreshSource === "background") {
+      useRepoStore.setState({ refreshOwed: true });
+      return;
+    }
     void refreshBranchStats(missing.slice(0, 20));
   }, [local, branchStats, refreshBranchStats]);
 

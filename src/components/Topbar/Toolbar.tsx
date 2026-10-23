@@ -117,6 +117,8 @@ export function Toolbar({ repoId, unborn, onRefresh, onTransportDone }: ToolbarP
     const verb = op === "pull" ? "Pull" : publish ? "Publish" : "Push";
     useNoticeStore.getState().clear();
     startPushPull(op, repoId);
+    // 不分 repo 的傳輸計數：送出前加、finally 一定減（不看操作代號，換過 repo 也減）。不為 0 時背景 refresh 略過
+    useRepoStore.getState().beginTransfer();
     try {
       if (op === "push") {
         const result = await pushBranch(repoId, remote, branch, publish);
@@ -141,6 +143,8 @@ export function Toolbar({ repoId, unborn, onRefresh, onTransportDone }: ToolbarP
         clearPushPull();
         useNoticeStore.getState().show({ ...transportErrorNotice(verb, err), from: op });
       });
+    } finally {
+      useRepoStore.getState().endTransfer();
     }
   };
 

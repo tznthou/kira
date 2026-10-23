@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { TitleBarDragStrip } from "@/components/ui/TitleBarDragStrip";
+import { escBelongsToNotice, getFocusables, trapTab } from "@/lib/dialogKeys";
 
 // Shared modal shell. Overlay = button so keyboard/screen-reader users get
 // the dismiss affordance for free (Enter / Space activate it just like a
@@ -12,17 +13,6 @@ interface ModalProps {
   title: string;
   children: React.ReactNode;
   onClose: () => void;
-}
-
-// Focus-trap selector. Excludes tabindex=-1 (the overlay dismiss button uses
-// it) so Tab cycles only over real interactive elements inside the panel.
-function getFocusables(container: HTMLElement): HTMLElement[] {
-  const sel =
-    'button:not([disabled]),input:not([disabled]),select:not([disabled]),' +
-    'textarea:not([disabled]),[href],[tabindex]';
-  return Array.from(container.querySelectorAll<HTMLElement>(sel)).filter(
-    (el) => el.tabIndex !== -1,
-  );
 }
 
 function Modal({ title, children, onClose }: ModalProps) {
@@ -48,33 +38,18 @@ function Modal({ title, children, onClose }: ModalProps) {
 
   // ESC closes; Tab/Shift+Tab cycle focus inside the dialog. Without the trap,
   // Tab walks straight into background buttons (Refresh, Push, Logout) and
-  // the modal stops being modal for keyboard users.
+  // the modal stops being modal for keyboard users. 站牌的等待提示浮在遮罩上時，
+  // Keep open 也在循環裡；焦點在提示上時 Esc 是給提示的（dialogKeys）
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (escBelongsToNotice()) return;
         onClose();
         return;
       }
       if (e.key !== "Tab") return;
       const dialog = dialogRef.current;
-      if (!dialog) return;
-      const focusables = getFocusables(dialog);
-      if (focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement;
-      if (!dialog.contains(active)) {
-        // Focus escaped (e.g. via mouse click on background hadn't happened,
-        // but defensive) — pull it back so the next Tab starts inside.
-        e.preventDefault();
-        first.focus();
-      } else if (e.shiftKey && active === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
+      if (dialog) trapTab(e, dialog);
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);

@@ -52,6 +52,18 @@ interface RepoState {
   // 全部 stage 只被使用者發起的忙碌擋住（useUserBusy）；工具列與側欄照舊兩種都算（useShellBusy）
   refreshSource: "user" | "background" | null;
   pushPull: PushPullState;
+  // 在跑的 push / pull，不分 repo：不為 0 時略過 focus 與 watcher 觸發的背景 refresh（記成欠一次），全部結束時補——
+  // 傳輸期間主執行緒上的讀取會把連點兩下關閉拖成兩下（防手震只看兩次關閉之間隔多久）。runOp 送出前加、finally
+  // 減（不看操作代號，換過 repo 也減）；換 repo 不清。網路掛住時一直不歸零：所有 repo 的背景 refresh 都停到重開
+  transfersInFlight: number;
+  // 計數從 0 變正的時刻：歸零時 log 一行持續多久
+  transfersSince: number | null;
+  // 有傳輸在跑時略過了背景 refresh：全部結束、而且沒有 refresh 在跑時補一次
+  refreshOwed: boolean;
+  // 上一次收到 close-pending 的時刻：之後 600ms 內，傳輸剛結束時前端自己送的讀取延後（closeReadDelay.ts）
+  closePendingAt: number | null;
+  // 有 clone 在跑（Clone 對話框的 useCloneFlow 寫入）：自動關也等 clone，等待提示這時不說是哪一種傳輸
+  cloneInFlight: boolean;
   aheadBehind: AheadBehindInfo | null;
   // Monotonic counter to discard stale refreshAheadBehind responses when
   // multiple triggers (commit/push/pull/open) fire in quick succession.
@@ -98,6 +110,8 @@ interface RepoActions {
   startPushPull: (op: "push" | "pull", repoId: string) => void;
   updateProgress: (percent: number | null) => void;
   clearPushPull: () => void;
+  beginTransfer: () => void;
+  endTransfer: () => void;
 }
 
 type RepoStore = RepoState & RepoActions;
@@ -122,6 +136,11 @@ export const useRepoStore = create<RepoStore>((set, get) => ({
   refreshing: false,
   refreshSource: null,
   pushPull: INITIAL_PUSH_PULL,
+  transfersInFlight: 0,
+  transfersSince: null,
+  refreshOwed: false,
+  closePendingAt: null,
+  cloneInFlight: false,
   aheadBehind: null,
   aheadBehindRequestId: 0,
   branches: null,
@@ -355,4 +374,20 @@ export const useRepoStore = create<RepoStore>((set, get) => ({
   updateProgress: (percent) =>
     set((s) => ({ pushPull: { ...s.pushPull, percent } })),
   clearPushPull: () => set({ pushPull: INITIAL_PUSH_PULL }),
+  beginTransfer: () =>
+    set((s) => {
+      if (s.transfersInFlight === 0) console.info("[kira] transfers in flight: background refresh paused");
+      return {
+        transfersInFlight: s.transfersInFlight + 1,
+        transfersSince: s.transfersInFlight === 0 ? Date.now() : s.transfersSince,
+      };
+    }),
+  endTransfer: () =>
+    set((s) => {
+      const left = Math.max(0, s.transfersInFlight - 1);
+      if (left === 0 && s.transfersSince !== null) {
+        console.info(`[kira] transfers in flight: none, after ${Date.now() - s.transfersSince}ms`);
+      }
+      return { transfersInFlight: left, transfersSince: left === 0 ? null : s.transfersSince };
+    }),
 }));
