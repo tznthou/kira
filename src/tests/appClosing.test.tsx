@@ -315,8 +315,8 @@ describe("App: closing the window while a transfer runs", () => {
   });
 
   it("test_closing_keepOpenAboveTheCloneDialog_handsTheFocusBackToTheDialog", async () => {
-    // 按鈕跟著提示不見：焦點交回對話框，不掉到 body
-    const { container, getByPlaceholderText } = await renderApp();
+    // 按鈕跟著提示不見：焦點交回對話框本身，不掉到 body
+    const { container } = await renderApp();
     fireEvent.click(sidebarClone(container));
     setTransfers(1);
     await emit("transport:close-pending", { close_id: 36 });
@@ -324,7 +324,21 @@ describe("App: closing the window while a transfer runs", () => {
     keep.focus();
     fireEvent.click(keep);
     expect(hasNotice(container)).toBe(false);
-    expect(document.activeElement).toBe(getByPlaceholderText("https://github.com/owner/repo.git"));
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'));
+  });
+
+  it("test_closing_keepOpenDuringAClone_leavesTheFocusOnTheDialog_notOnCancelClone", async () => {
+    // clone 進行中，對話框裡第一個能按的是 Cancel clone：焦點給它的話，按了 Keep open 要 clone 跑完的人，
+    // 再按一下 Enter 就把 clone 取消了
+    const utils = await renderApp();
+    await startAClone(utils);
+    setTransfers(1);
+    await emit("transport:close-pending", { close_id: 39 });
+    const keep = utils.container.querySelector<HTMLButtonElement>("#notice-keep")!;
+    keep.focus();
+    fireEvent.click(keep);
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'));
+    expect(document.activeElement).not.toBe(utils.getByText("Cancel clone"));
   });
 
   it("test_closing_aFailureLineReplacingIt_cancelsThatRound", async () => {

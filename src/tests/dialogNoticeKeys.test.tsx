@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { CheckoutConfirmDialog } from "@/components/BranchList/dialogs";
 import { CloneRepoModal } from "@/components/CloneRepo/CloneRepoModal";
+import { focusBack } from "@/lib/focusBack";
 
 // 全窗對話框開著時，站牌的等待提示浮在遮罩上（關視窗時有傳輸在跑）：Tab 要繞得到它的 Keep open；
 // 焦點在提示裡時 Esc 是給提示的，對話框不理——Clone 的關閉 = 取消 clone，待關照樣留著、push 跑完照樣自動關。
@@ -90,6 +91,20 @@ describe("dialogs while the waiting notice stands above them", () => {
     focusThePage();
     tab();
     expect(document.activeElement).toBe(keepOpen());
+  });
+
+  // 站牌提示的 × / Keep open 走 focusBack：對話框開著時交給對話框本身（不是第一個能按的元素，也不是遮罩底下那顆）
+  it("test_branchDialog_focusBackFromOutside_landsOnTheDialogItself", () => {
+    render(
+      <>
+        <button id="outside" type="button">
+          Push
+        </button>
+        <CheckoutConfirmDialog branchName="feature" busy={false} onConfirm={vi.fn()} onCancel={vi.fn()} />
+      </>,
+    );
+    focusBack(document.getElementById("outside"));
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'));
   });
 
   it("test_branchDialog_escOnKeepOpen_leavesTheDialogOpen", () => {

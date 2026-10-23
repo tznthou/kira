@@ -61,7 +61,9 @@ function Modal({ title, children, onClose }: ModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-app-bg/70"
+      // 站牌提示的 × / Keep open 把焦點交回這裡（focusBack）：可以程式聚焦、不進 Tab 循環，不畫整窗的焦點框
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-app-bg/70 outline-none"
     >
       <button
         type="button"

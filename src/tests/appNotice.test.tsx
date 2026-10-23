@@ -130,6 +130,9 @@ function openRepoInStore() {
 }
 
 const topbarText = (c: HTMLElement) => c.querySelector(".topbar #notice-text")?.textContent ?? null;
+// 側欄的 Clone（Clone 對話框裡也有一顆同名的）
+const sidebarClone = (c: HTMLElement) =>
+  Array.from(c.querySelectorAll<HTMLButtonElement>(".sidebar button")).find((b) => b.textContent === "Clone")!;
 const hasNotice = (c: HTMLElement) => c.querySelector(".topbar")?.classList.contains("has-notice") ?? false;
 
 describe("App: the station sign's notice", () => {
@@ -323,30 +326,70 @@ describe("App: the station sign's notice", () => {
 
   // 站牌提示浮在全窗對話框的遮罩上（不分色調）：× 之後焦點交回對話框，不還給遮罩底下出錯的那顆——還給它的話，
   // 鍵盤焦點離開對話框，再按 Enter 就在 Clone 開著時又推一次
+  // 交給對話框本身、不是第一個能按的元素：clone 進行中那是 Cancel clone，再按一下 Enter 就取消了
   it("test_appNotice_dismissAboveADialog_handsTheFocusToTheDialog_notTheButtonUnderTheVeil", async () => {
     let reject!: (e: unknown) => void;
     mocked.pushBranch.mockReturnValue(new Promise((_, rej) => (reject = rej)));
-    const { container, getByRole, getByPlaceholderText } = render(<App />);
+    const { container, getByRole } = render(<App />);
     fireEvent.click(getByRole("button", { name: /Push/ }));
     await waitFor(() => expect(mocked.pushBranch).toHaveBeenCalled());
     // push 進行中打開 Clone，push 才失敗
-    fireEvent.click([...container.querySelectorAll<HTMLButtonElement>(".sidebar button")].find((b) => b.textContent === "Clone")!);
+    fireEvent.click(sidebarClone(container));
     await act(async () => reject({ code: "REJECTED" }));
     await waitFor(() => expect(topbarText(container)).toBe("Push rejected. Pull first."));
     const x = container.querySelector<HTMLButtonElement>("#notice-x")!;
     x.focus();
     fireEvent.click(x);
-    expect(document.activeElement).toBe(getByPlaceholderText("https://github.com/owner/repo.git"));
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'));
   });
 
   it("test_appNotice_dismissWithoutAnOriginAboveADialog_alsoHandsTheFocusToTheDialog", async () => {
-    const { container, getByPlaceholderText } = render(<App />);
-    fireEvent.click([...container.querySelectorAll<HTMLButtonElement>(".sidebar button")].find((b) => b.textContent === "Clone")!);
+    const { container } = render(<App />);
+    fireEvent.click(sidebarClone(container));
     act(() => useNoticeStore.getState().show({ title: "Refresh failed." }));
     const x = container.querySelector<HTMLButtonElement>("#notice-x")!;
     x.focus();
     fireEvent.click(x);
-    expect(document.activeElement).toBe(getByPlaceholderText("https://github.com/owner/repo.git"));
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'));
+  });
+
+  it("test_appNotice_dismissAboveADialogDuringAClone_leavesTheFocusOffCancelClone", async () => {
+    let reject!: (e: unknown) => void;
+    mocked.pushBranch.mockReturnValue(new Promise((_, rej) => (reject = rej)));
+    mocked.pickCloneDest.mockResolvedValue({ dest: "/tmp/dest" });
+    mocked.cloneStart.mockResolvedValue({ clone_id: "c1" });
+    const { container, getByRole, getByText, getByPlaceholderText } = render(<App />);
+    fireEvent.click(getByRole("button", { name: /Push/ }));
+    await waitFor(() => expect(mocked.pushBranch).toHaveBeenCalled());
+    fireEvent.click(sidebarClone(container));
+    fireEvent.change(getByPlaceholderText("https://github.com/owner/repo.git"), {
+      target: { value: "https://github.com/octocat/Hello-World.git" },
+    });
+    fireEvent.click(getByText("Choose folder..."));
+    await waitFor(() => expect(getByText("/tmp/dest")).toBeTruthy());
+    await act(async () => fireEvent.click(within(document.querySelector<HTMLElement>('[role="dialog"]')!).getByText("Clone")));
+    await waitFor(() => expect(getByText("Cancel clone")).toBeTruthy());
+    await act(async () => reject({ code: "REJECTED" }));
+    await waitFor(() => expect(topbarText(container)).toBe("Push rejected. Pull first."));
+    const x = container.querySelector<HTMLButtonElement>("#notice-x")!;
+    x.focus();
+    fireEvent.click(x);
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'));
+    expect(document.activeElement).not.toBe(getByText("Cancel clone"));
+  });
+
+  // 裝置碼的對話框也是全窗遮罩：一樣交回它，不還給遮罩底下的 Push
+  it("test_appNotice_dismissAboveTheDeviceCodeDialog_handsTheFocusToTheDialog", async () => {
+    const { container, findByText } = render(<App />);
+    act(() => useAuthStore.getState().setDeviceFlow(FLOW));
+    await findByText("ABCD-1234");
+    act(() => useNoticeStore.getState().show({ title: "Push rejected.", detail: "Pull first.", from: "push" }));
+    const x = container.querySelector<HTMLButtonElement>("#notice-x")!;
+    x.focus();
+    fireEvent.click(x);
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("ABCD-1234");
+    expect(document.activeElement).toBe(dialog);
   });
 
   // device code 對話框在 App root：站牌整條是拖曳區，放在裡面 code 與網址選不了字
