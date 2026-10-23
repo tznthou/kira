@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::error::{KiraError, Result};
 use crate::git::branch;
+use crate::github::auth::TokenStore;
 use git2::{
     build::CheckoutBuilder, BranchType, Cred, CredentialType, ErrorClass, ErrorCode, FetchOptions,
     PushOptions, RemoteCallbacks, Repository, RepositoryState, StatusOptions,
@@ -301,21 +302,69 @@ fn is_ssh_url(url: &str) -> bool {
 /// T11a (commit 5): `pub(crate)` so the clone engine can wire the same callback
 /// into RepoBuilder fetch_options without duplicating the GitHub allowlist /
 /// keyring-token resolve logic. Behaviour unchanged.
+///
+/// clone 照舊每次 callback 讀 keychain；push / pull 走 `Credentials`
 pub(crate) fn github_token_cred_callback(
     url: &str,
     _username: Option<&str>,
     allowed: CredentialType,
 ) -> std::result::Result<Cred, git2::Error> {
-    if !is_github_https_url(url) {
+    token_cred(url, allowed, is_github_https_url, || {
+        crate::github::auth::load_token().ok().flatten()
+    })
+}
+
+/// 認證判斷核心（push / pull / clone 共用）：網址收不收 token → 認證方式 → 取 token → 組 `Cred`。
+/// 網址不在清單、不是帳密方式、沒 token（沒登入或 keychain 讀不到）都回 callback 的 Err，libgit2 原樣收下
+fn token_cred(
+    url: &str,
+    allowed: CredentialType,
+    accepts: fn(&str) -> bool,
+    token: impl FnOnce() -> Option<String>,
+) -> std::result::Result<Cred, git2::Error> {
+    if !accepts(url) {
         return Err(git2::Error::from_str("non-github remote rejected"));
     }
-    if allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
-        match crate::github::auth::load_token() {
-            Ok(Some(token)) => Cred::userpass_plaintext(&token, "x-oauth-basic"),
-            _ => Err(git2::Error::from_str("not authenticated")),
+    if !allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
+        return Err(git2::Error::from_str("authentication method unavailable"));
+    }
+    match token() {
+        Some(token) => Cred::userpass_plaintext(&token, "x-oauth-basic"),
+        None => Err(git2::Error::from_str("not authenticated")),
+    }
+}
+
+/// 一次 push / pull 的認證：哪些網址收得到 token、交哪一把。token 只在 Rust 裡，不序列化、不進 log。
+/// 正式碼只建得出「只認 GitHub 的 HTTPS」這一種（`github`）：能傳寬鬆的判斷的話，上面 allowlist 防的
+/// 「token 被送到任意 host」又會回來
+pub struct Credentials {
+    accepts: fn(&str) -> bool,
+    /// token 從哪裡讀：每次 callback 重讀
+    source: Option<Arc<dyn TokenStore>>,
+}
+
+impl Credentials {
+    /// GitHub 的 HTTPS 才交 token，token 從 `source` 讀（app 傳 keychain）
+    pub fn github(source: Arc<dyn TokenStore>) -> Self {
+        Self {
+            accepts: is_github_https_url,
+            source: Some(source),
         }
-    } else {
-        Err(git2::Error::from_str("authentication method unavailable"))
+    }
+
+    /// 沒有 token、哪裡都不交
+    pub(crate) fn none() -> Self {
+        Self {
+            accepts: |_| false,
+            source: None,
+        }
+    }
+
+    /// libgit2 的認證 callback（重送時每一輪都叫）
+    fn cred(&self, url: &str, allowed: CredentialType) -> std::result::Result<Cred, git2::Error> {
+        token_cred(url, allowed, self.accepts, || {
+            self.source.as_ref()?.load().ok().flatten()
+        })
     }
 }
 
@@ -364,6 +413,8 @@ pub struct PushOutcome {
 ///
 /// `enter_local`：寫本機（upstream 設定）之前呼叫一次。回 Err = 程式選了立刻結束，不寫設定、回
 /// `upstream_set: Some(false)`（push 本身已經完成）；回傳的守衛活到寫完。只有要寫設定時才呼叫
+///
+/// `credentials`：libgit2 要認證時交哪一把 token、交給哪些網址
 pub fn push<F: FnMut(u32), L, G>(
     repo: &Repository,
     remote_name: &str,
@@ -371,6 +422,7 @@ pub fn push<F: FnMut(u32), L, G>(
     set_upstream: bool,
     mut on_progress: F,
     enter_local: L,
+    credentials: &Credentials,
 ) -> Result<PushOutcome>
 where
     L: FnOnce() -> Result<G>,
@@ -384,7 +436,7 @@ where
     let rejected = Arc::new(AtomicBool::new(false));
     let mut callbacks = RemoteCallbacks::new();
 
-    callbacks.credentials(github_token_cred_callback);
+    callbacks.credentials(|url, _username, allowed| credentials.cred(url, allowed));
 
     let rejected_for_cb = Arc::clone(&rejected);
     callbacks.push_update_reference(move |_refname, status| {
@@ -470,12 +522,15 @@ where
 ///
 /// `enter_local`：fetch 之後、寫本機之前呼叫一次。回 Err = 程式選了立刻結束，原樣回傳、不 checkout
 /// （fetch 已經更新了追蹤 ref）；回傳的守衛活到函式結束
+///
+/// `credentials`：同 push
 pub fn pull<F: FnMut(u32), L, G>(
     repo: &Repository,
     remote_name: &str,
     branch: &str,
     mut on_progress: F,
     enter_local: L,
+    credentials: &Credentials,
 ) -> Result<u32>
 where
     L: FnOnce() -> Result<G>,
@@ -498,7 +553,7 @@ where
     let mut remote = open_remote(repo, remote_name)?;
 
     let mut callbacks = RemoteCallbacks::new();
-    callbacks.credentials(github_token_cred_callback);
+    callbacks.credentials(|url, _username, allowed| credentials.cred(url, allowed));
     callbacks.transfer_progress(|stats| {
         let total = stats.total_objects();
         if total > 0 {
@@ -597,7 +652,8 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
-    // 寫本機段的 hook 一律放行：既有的呼叫不用帶它（本地定義蓋過 use super::* 的 glob import）
+    // 寫本機段的 hook 一律放行、沒有 token 也哪裡都不交：既有的呼叫不用帶它們，也碰不到真的 keychain
+    // （本地定義蓋過 use super::* 的 glob import）
     fn push<F: FnMut(u32)>(
         repo: &Repository,
         remote_name: &str,
@@ -605,9 +661,15 @@ mod tests {
         set_upstream: bool,
         on_progress: F,
     ) -> Result<PushOutcome> {
-        super::push(repo, remote_name, branch, set_upstream, on_progress, || {
-            Ok(())
-        })
+        super::push(
+            repo,
+            remote_name,
+            branch,
+            set_upstream,
+            on_progress,
+            || Ok(()),
+            &Credentials::none(),
+        )
     }
 
     fn pull<F: FnMut(u32)>(
@@ -616,7 +678,14 @@ mod tests {
         branch: &str,
         on_progress: F,
     ) -> Result<u32> {
-        super::pull(repo, remote_name, branch, on_progress, || Ok(()))
+        super::pull(
+            repo,
+            remote_name,
+            branch,
+            on_progress,
+            || Ok(()),
+            &Credentials::none(),
+        )
     }
 
     fn init_repo() -> (TempDir, Repository) {
@@ -1543,6 +1612,7 @@ mod tests {
             &branch,
             |_| {},
             || -> Result<()> { Err(KiraError::Cancelled) },
+            &Credentials::none(),
         );
         assert!(matches!(result, Err(KiraError::Cancelled)), "{result:?}");
         assert_eq!(
@@ -1575,6 +1645,7 @@ mod tests {
             true,
             |_| {},
             || -> Result<()> { Err(KiraError::Cancelled) },
+            &Credentials::none(),
         )
         .unwrap();
         assert_eq!(outcome.upstream_set, Some(false));
@@ -1606,6 +1677,7 @@ mod tests {
                         repo.find_reference(&branch_ref).unwrap().target();
                 }))
             },
+            &Credentials::none(),
         )
         .unwrap();
         assert_eq!(
@@ -1639,6 +1711,7 @@ mod tests {
                         Some(has_upstream_config(&repo, &branch_in_guard));
                 }))
             },
+            &Credentials::none(),
         )
         .unwrap();
         assert_eq!(outcome.upstream_set, Some(true));

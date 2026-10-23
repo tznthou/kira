@@ -5,8 +5,9 @@ use crate::git::clone::{clone_repo, ClonePhase};
 use crate::git::clone_registry::{CloneHandle, CloneRegistry};
 use crate::git::diff::{self, DiffResult, WorkingTreeStatus};
 use crate::git::graph::{self, GraphData};
-use crate::git::remote;
+use crate::git::remote::{self, Credentials};
 use crate::git::stage::{self, CommitResult, StageResult};
+use crate::github::auth::{self, Keychain, TokenStore};
 use crate::state::{ActiveWatcher, DiffGate, PendingCloneDestLock, RepoEntry, RepoRegistry};
 use crate::transport_gate::{CloneGuard, Op, Outcome, TransportGate};
 use git2::{BranchType, Repository, RepositoryState};
@@ -308,42 +309,50 @@ fn make_throttled_emitter(
 }
 
 /// push / pull 共用：登記（async 層、spawn_blocking 之前，IPC 收下到背景工作開始之間按 ⌘Q 也算得到）→
-/// blocking 執行緒開 repo、等 write_lock、proceed、work → 回到 async 層 settle → 照最後的結果放掉守衛。
+/// blocking 執行緒建認證、開 repo、等 write_lock、proceed、work → 回到 async 層 settle → 照最後的結果放掉守衛。
 /// 守衛撐到 settle 結束：那段時間畫面還是 Pushing…，先放掉的話按關閉會直接結束、失敗永遠不顯示。
-/// 核心不拿 AppHandle：測試換 gate、registry、work 與 settle
-async fn run_transfer_core<T, W, S, Fut>(
+/// 認證在等鎖之前建（work 交給 libgit2，settle 也拿到它）。
+/// 核心不拿 AppHandle：測試換 gate、registry、認證、work 與 settle
+async fn run_transfer_core<T, C, W, S, Fut>(
     gate: &Arc<TransportGate>,
     registry: &RepoRegistry,
     repo_id: &str,
     op: Op,
+    credentials: C,
     work: W,
     settle: S,
 ) -> Result<T>
 where
     T: Send + 'static,
-    W: FnOnce(&Repository, &Arc<TransportGate>) -> Result<T> + Send + 'static,
-    S: FnOnce(Result<T>) -> Fut,
+    C: FnOnce() -> Credentials + Send + 'static,
+    W: FnOnce(&Repository, &Arc<TransportGate>, &Credentials) -> Result<T> + Send + 'static,
+    S: FnOnce(Result<T>, Credentials) -> Fut,
     Fut: Future<Output = Result<T>>,
 {
     let mut guard = gate.register(op)?;
     let entry = registry.resolve(repo_id)?;
     let handle = Arc::clone(gate);
-    let result = tauri::async_runtime::spawn_blocking(move || -> Result<T> {
-        let repo = open_repo(&entry.canonical_root).map_err(|_| KiraError::RepoNotOpen)?;
-        // 在 blocking 執行緒上排隊，不佔主執行緒；sync 寫入 command 不等這把鎖（try_write，拿不到回 REPO_BUSY）
-        let _write = entry.write_lock.lock().unwrap();
-        handle.proceed()?;
-        work(&repo, &handle)
+    let (result, credentials) = tauri::async_runtime::spawn_blocking(move || {
+        let credentials = credentials();
+        let run = || -> Result<T> {
+            let repo = open_repo(&entry.canonical_root).map_err(|_| KiraError::RepoNotOpen)?;
+            // 在 blocking 執行緒上排隊，不佔主執行緒；sync 寫入 command 不等這把鎖（try_write，拿不到回 REPO_BUSY）
+            let _write = entry.write_lock.lock().unwrap();
+            handle.proceed()?;
+            work(&repo, &handle, &credentials)
+        };
+        (run(), credentials)
     })
     .await
     .unwrap_or_else(|e| {
         // release 是 panic = "abort"，走不到這裡；dev / 測試裡的 panic 記下來，守衛照常放掉、算失敗
         eprintln!("[kira] {} task failed: {e}", op.name());
-        Err(KiraError::Git(git2::Error::from_str(
+        let failed = Err(KiraError::Git(git2::Error::from_str(
             "transfer task failed",
-        )))
+        )));
+        (failed, Credentials::none())
     });
-    let result = settle(result).await;
+    let result = settle(result, credentials).await;
     if result.is_ok() {
         guard.succeed();
     }
@@ -567,24 +576,72 @@ pub async fn git_push(
     set_upstream: bool,
 ) -> Result<PushResult> {
     let emitter = make_throttled_emitter(app, repo_id.clone(), "push");
-    let work = move |repo: &Repository, gate: &Arc<TransportGate>| {
-        let outcome = remote::push(repo, &remote, &branch, set_upstream, emitter, || {
-            gate.enter_local()
-        })?;
-        Ok(PushResult {
-            success: true,
-            upstream_set: outcome.upstream_set,
-        })
-    };
     run_transfer_core(
         &gate,
         &registry,
         &repo_id,
         Op::Push,
-        work,
-        std::future::ready,
+        || Credentials::github(Arc::new(Keychain)),
+        push_work(remote, branch, set_upstream, emitter),
+        |done, credentials| settle_auth(&Keychain, auth::GITHUB_API_BASE, done, credentials),
     )
     .await
+}
+
+/// push 的 work（git_push 與測試共用：測試換認證與 settle）
+fn push_work(
+    remote: String,
+    branch: String,
+    set_upstream: bool,
+    on_progress: impl FnMut(u32) + Send + 'static,
+) -> impl FnOnce(&Repository, &Arc<TransportGate>, &Credentials) -> Result<PushResult> + Send + 'static
+{
+    move |repo, gate, credentials| {
+        let outcome = remote::push(
+            repo,
+            &remote,
+            &branch,
+            set_upstream,
+            on_progress,
+            || gate.enter_local(),
+            credentials,
+        )?;
+        Ok(PushResult {
+            success: true,
+            upstream_set: outcome.upstream_set,
+        })
+    }
+}
+
+/// pull 的 work（同 push_work）
+fn pull_work(
+    remote: String,
+    branch: String,
+    on_progress: impl FnMut(u32) + Send + 'static,
+) -> impl FnOnce(&Repository, &Arc<TransportGate>, &Credentials) -> Result<PullResult> + Send + 'static
+{
+    move |repo, gate, credentials| {
+        let commits_added = remote::pull(
+            repo,
+            &remote,
+            &branch,
+            on_progress,
+            || gate.enter_local(),
+            credentials,
+        )?;
+        Ok(PullResult { commits_added })
+    }
+}
+
+/// push / pull 結束後的錯誤碼。`store` 與 `api_base` 照 `auth_status`：command 傳 keychain 與
+/// api.github.com。目前原樣回傳
+async fn settle_auth<T>(
+    _store: &dyn TokenStore,
+    _api_base: &str,
+    done: Result<T>,
+    _credentials: Credentials,
+) -> Result<T> {
+    done
 }
 
 #[tauri::command(rename_all = "snake_case", async)]
@@ -597,17 +654,14 @@ pub async fn git_pull(
     branch: String,
 ) -> Result<PullResult> {
     let emitter = make_throttled_emitter(app, repo_id.clone(), "pull");
-    let work = move |repo: &Repository, gate: &Arc<TransportGate>| {
-        let commits_added = remote::pull(repo, &remote, &branch, emitter, || gate.enter_local())?;
-        Ok(PullResult { commits_added })
-    };
     run_transfer_core(
         &gate,
         &registry,
         &repo_id,
         Op::Pull,
-        work,
-        std::future::ready,
+        || Credentials::github(Arc::new(Keychain)),
+        pull_work(remote, branch, emitter),
+        |done, credentials| settle_auth(&Keychain, auth::GITHUB_API_BASE, done, credentials),
     )
     .await
 }
@@ -1948,7 +2002,7 @@ mod tests {
                 (Arc::clone(&gate), Arc::clone(&registry), repo_id.clone());
             let worked = Arc::clone(&worked);
             tokio::spawn(async move {
-                let work = move |_: &Repository, _: &Arc<TransportGate>| {
+                let work = move |_: &Repository, _: &Arc<TransportGate>, _: &Credentials| {
                     worked.store(true, Ordering::SeqCst);
                     Ok(())
                 };
@@ -1957,8 +2011,9 @@ mod tests {
                     &registry,
                     &repo_id,
                     Op::Push,
+                    Credentials::none,
                     work,
-                    std::future::ready,
+                    |done, _| std::future::ready(done),
                 )
                 .await
             })
@@ -2000,17 +2055,19 @@ mod tests {
             let (gate, registry, repo_id) =
                 (Arc::clone(&gate), Arc::clone(&registry), repo_id.clone());
             tokio::spawn(async move {
-                let work = move |_: &Repository, _: &Arc<TransportGate>| -> Result<()> {
-                    go_rx.recv().unwrap();
-                    panic!("push blew up");
-                };
+                let work =
+                    move |_: &Repository, _: &Arc<TransportGate>, _: &Credentials| -> Result<()> {
+                        go_rx.recv().unwrap();
+                        panic!("push blew up");
+                    };
                 run_transfer_core(
                     &gate,
                     &registry,
                     &repo_id,
                     Op::Push,
+                    Credentials::none,
                     work,
-                    std::future::ready,
+                    |done, _| std::future::ready(done),
                 )
                 .await
             })
@@ -2050,14 +2107,23 @@ mod tests {
             let (gate, registry, repo_id) =
                 (Arc::clone(&gate), Arc::clone(&registry), repo_id.clone());
             tokio::spawn(async move {
-                let work = |_: &Repository, _: &Arc<TransportGate>| Ok(());
-                let settle = move |done: Result<()>| async move {
+                let work = |_: &Repository, _: &Arc<TransportGate>, _: &Credentials| Ok(());
+                let settle = move |done: Result<()>, _: Credentials| async move {
                     assert!(done.is_ok());
                     started_tx.send(()).await.unwrap();
                     release_rx.recv().await;
                     Err(KiraError::NetworkError)
                 };
-                run_transfer_core(&gate, &registry, &repo_id, Op::Push, work, settle).await
+                run_transfer_core(
+                    &gate,
+                    &registry,
+                    &repo_id,
+                    Op::Push,
+                    Credentials::none,
+                    work,
+                    settle,
+                )
+                .await
             })
         };
         started_rx.recv().await.unwrap();
