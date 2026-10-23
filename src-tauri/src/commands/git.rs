@@ -222,35 +222,35 @@ fn get_status_inner(registry: &RepoRegistry, repo_id: &str) -> Result<WorkingTre
 
 fn stage_file_inner(registry: &RepoRegistry, repo_id: &str, path: &str) -> Result<StageResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     stage::stage_file(&repo, path)?;
     Ok(StageResult { success: true })
 }
 
 fn unstage_file_inner(registry: &RepoRegistry, repo_id: &str, path: &str) -> Result<StageResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     stage::unstage_file(&repo, path)?;
     Ok(StageResult { success: true })
 }
 
 fn stage_all_inner(registry: &RepoRegistry, repo_id: &str) -> Result<StageResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     stage::stage_all(&repo)?;
     Ok(StageResult { success: true })
 }
 
 fn unstage_all_inner(registry: &RepoRegistry, repo_id: &str) -> Result<StageResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     stage::unstage_all(&repo)?;
     Ok(StageResult { success: true })
 }
 
 fn commit_inner(registry: &RepoRegistry, repo_id: &str, message: &str) -> Result<CommitResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     if !stage::check_identity_configured(&repo) {
         return Err(KiraError::GitIdentityMissing);
     }
@@ -361,7 +361,7 @@ fn create_branch_inner(
     base_oid: Option<&str>,
 ) -> Result<CreateBranchResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     // mutating cmd state guard: refuse to
     // write refs while merge/rebase/cherry-pick is in flight.
     if repo.state() != RepositoryState::Clean {
@@ -380,7 +380,7 @@ fn delete_branch_inner(
     force: bool,
 ) -> Result<DeleteBranchResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     if repo.state() != RepositoryState::Clean {
         return Err(KiraError::RepositoryNotClean);
     }
@@ -395,7 +395,7 @@ fn checkout_branch_inner(
     force: bool,
 ) -> Result<CheckoutBranchResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     if repo.state() != RepositoryState::Clean {
         return Err(KiraError::RepositoryNotClean);
     }
@@ -1557,6 +1557,80 @@ mod tests {
 
         let result = checkout_branch_inner(&registry, &repo_id, "feature", false);
         assert!(matches!(result, Err(KiraError::RepositoryNotClean)));
+    }
+
+    #[test]
+    fn test_sync_write_commands_return_repo_busy_instead_of_waiting_for_the_lock() {
+        // push / pull 在背景執行緒拿著寫入鎖時，跑在主執行緒的 sync 寫入 command 要立刻回 REPO_BUSY，
+        // 不能在主執行緒上等鎖（視窗會卡到傳輸結束）。另一個執行緒拿著鎖，逐一呼叫 8 個寫入的 *_inner
+        use std::sync::mpsc;
+        use std::thread;
+
+        let registry = Arc::new(RepoRegistry::new());
+        let dir = init_test_repo();
+        let repo_id = open_and_register(&registry, &dir);
+        fs::write(dir.path().join("a.txt"), "x\n").unwrap();
+        stage_file_inner(&registry, &repo_id, "a.txt").unwrap();
+        commit_inner(&registry, &repo_id, "init").unwrap();
+        create_branch_inner(&registry, &repo_id, "feature", None).unwrap();
+
+        // 拿到鎖才通知，先後不靠 sleep 安排（同 state.rs 的鎖測試）；release_tx 被 drop（測試結束或中途失敗）才放
+        let entry = registry.resolve(&repo_id).unwrap();
+        let (held_tx, held_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let holder = thread::spawn(move || {
+            let _guard = entry.write_lock.lock().unwrap();
+            held_tx.send(()).unwrap();
+            let _ = release_rx.recv();
+        });
+        held_rx.recv().unwrap();
+
+        type Op = fn(&RepoRegistry, &str) -> Result<()>;
+        let cases: [(&str, Op); 8] = [
+            ("stage_file", |r, id| {
+                stage_file_inner(r, id, "a.txt").map(|_| ())
+            }),
+            ("unstage_file", |r, id| {
+                unstage_file_inner(r, id, "a.txt").map(|_| ())
+            }),
+            ("stage_all", |r, id| stage_all_inner(r, id).map(|_| ())),
+            ("unstage_all", |r, id| unstage_all_inner(r, id).map(|_| ())),
+            ("commit", |r, id| commit_inner(r, id, "second").map(|_| ())),
+            ("create_branch", |r, id| {
+                create_branch_inner(r, id, "feature-2", None).map(|_| ())
+            }),
+            ("delete_branch", |r, id| {
+                delete_branch_inner(r, id, "feature", false).map(|_| ())
+            }),
+            ("checkout_branch", |r, id| {
+                checkout_branch_inner(r, id, "feature", false).map(|_| ())
+            }),
+        ];
+        let mut waited = Vec::new();
+        let mut wrong = Vec::new();
+        for (name, op) in cases {
+            let (tx, rx) = mpsc::channel();
+            let (registry, repo_id) = (Arc::clone(&registry), repo_id.clone());
+            thread::spawn(move || {
+                let _ = tx.send(op(&registry, &repo_id));
+            });
+            // 上限只用來判定「等住了」：回 REPO_BUSY 是立刻的事，等鎖的寫法要等到鎖放掉才回來
+            match rx.recv_timeout(Duration::from_secs(5)) {
+                Ok(Err(e)) if e.code() == "REPO_BUSY" => {}
+                Ok(other) => wrong.push(format!("{name}: {:?}", other.map_err(|e| e.code()))),
+                Err(_) => waited.push(name),
+            }
+        }
+        drop(release_tx);
+        holder.join().unwrap();
+        assert!(
+            waited.is_empty(),
+            "waited for the write lock instead of returning REPO_BUSY: {waited:?}"
+        );
+        assert!(
+            wrong.is_empty(),
+            "returned something other than REPO_BUSY: {wrong:?}"
+        );
     }
 
     // ===== T11a IPC layer unit tests (commit 8) =====

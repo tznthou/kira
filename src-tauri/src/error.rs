@@ -27,6 +27,11 @@ pub enum KiraError {
     #[error("repository is in the middle of merge/rebase/cherry-pick")]
     RepositoryNotClean,
 
+    /// sync 寫入 command 拿不到 repo 的寫入鎖（`RepoEntry::try_write`）：主執行緒不等鎖、直接回這個，
+    /// 前端照各操作既有的失敗提示走
+    #[error("repository is busy")]
+    RepoBusy,
+
     #[error("commit message is empty")]
     EmptyMessage,
 
@@ -158,6 +163,7 @@ impl KiraError {
             Self::FileNotStaged => "FILE_NOT_STAGED",
             Self::NothingToCommit => "NOTHING_TO_COMMIT",
             Self::RepositoryNotClean => "REPOSITORY_NOT_CLEAN",
+            Self::RepoBusy => "REPO_BUSY",
             Self::EmptyMessage => "EMPTY_MESSAGE",
             Self::MessageTooLong => "MESSAGE_TOO_LONG",
             Self::InvalidPath => "INVALID_PATH",
@@ -282,6 +288,14 @@ mod tests {
         let json = serde_json::to_string(&err).unwrap();
         assert!(json.contains(r#""code":"GIT_IDENTITY_MISSING""#));
         assert!(json.contains(r#""message":"git user identity not configured""#));
+    }
+
+    #[test]
+    fn test_serialize_repo_busy_keeps_message() {
+        let err = KiraError::RepoBusy;
+        let json = serde_json::to_string(&err).unwrap();
+        assert!(json.contains(r#""code":"REPO_BUSY""#));
+        assert!(json.contains(r#""message":"repository is busy""#));
     }
 
     #[test]
