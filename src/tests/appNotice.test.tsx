@@ -307,6 +307,8 @@ describe("App: the station sign's notice", () => {
     fireEvent.click(real.getByRole("button", { name: /Push/ }));
     await waitFor(() => expect(topbarText(real.container)).toBe("Push rejected. Pull first."));
     await waitFor(() => expect(useRepoStore.getState().pushPull.op).toBeNull());
+    // push 跑過：金箔淡出、240ms 後歸位（拿掉行內的位置），等它回到起點再比
+    await waitFor(() => expect(real.container.querySelector("#carriage")!.getAttribute("style")).toBeNull());
     expect(real.container.querySelectorAll(".topbar [role=alert]")).toHaveLength(1);
     const realHtml = real.container.querySelector(".topbar")!.outerHTML;
     cleanup();
@@ -317,6 +319,34 @@ describe("App: the station sign's notice", () => {
     await waitFor(() => expect(direct.container.querySelector(".st-path")?.textContent).toBe("/tmp/repo"));
     act(() => useNoticeStore.getState().show({ title: "Push rejected.", detail: "Pull first.", from: "push" }));
     expect(direct.container.querySelector(".topbar")!.outerHTML).toBe(realHtml);
+  });
+
+  // 站牌提示浮在全窗對話框的遮罩上（不分色調）：× 之後焦點交回對話框，不還給遮罩底下出錯的那顆——還給它的話，
+  // 鍵盤焦點離開對話框，再按 Enter 就在 Clone 開著時又推一次
+  it("test_appNotice_dismissAboveADialog_handsTheFocusToTheDialog_notTheButtonUnderTheVeil", async () => {
+    let reject!: (e: unknown) => void;
+    mocked.pushBranch.mockReturnValue(new Promise((_, rej) => (reject = rej)));
+    const { container, getByRole, getByPlaceholderText } = render(<App />);
+    fireEvent.click(getByRole("button", { name: /Push/ }));
+    await waitFor(() => expect(mocked.pushBranch).toHaveBeenCalled());
+    // push 進行中打開 Clone，push 才失敗
+    fireEvent.click([...container.querySelectorAll<HTMLButtonElement>(".sidebar button")].find((b) => b.textContent === "Clone")!);
+    await act(async () => reject({ code: "REJECTED" }));
+    await waitFor(() => expect(topbarText(container)).toBe("Push rejected. Pull first."));
+    const x = container.querySelector<HTMLButtonElement>("#notice-x")!;
+    x.focus();
+    fireEvent.click(x);
+    expect(document.activeElement).toBe(getByPlaceholderText("https://github.com/owner/repo.git"));
+  });
+
+  it("test_appNotice_dismissWithoutAnOriginAboveADialog_alsoHandsTheFocusToTheDialog", async () => {
+    const { container, getByPlaceholderText } = render(<App />);
+    fireEvent.click([...container.querySelectorAll<HTMLButtonElement>(".sidebar button")].find((b) => b.textContent === "Clone")!);
+    act(() => useNoticeStore.getState().show({ title: "Refresh failed." }));
+    const x = container.querySelector<HTMLButtonElement>("#notice-x")!;
+    x.focus();
+    fireEvent.click(x);
+    expect(document.activeElement).toBe(getByPlaceholderText("https://github.com/owner/repo.git"));
   });
 
   // device code 對話框在 App root：站牌整條是拖曳區，放在裡面 code 與網址選不了字

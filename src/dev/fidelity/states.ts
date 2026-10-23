@@ -85,6 +85,9 @@ const VIEW_STATES = new Set([
   "error-signout",
   "error-checkout",
   "error-commit",
+  "closing",
+  "closing-transfer",
+  "closing-dialog",
 ]);
 
 /** 後端 KiraError::Git 序列化後的樣子（error.rs：訊息一律遮蔽） */

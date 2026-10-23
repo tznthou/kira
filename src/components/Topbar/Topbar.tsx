@@ -1,8 +1,7 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { useRepoStore } from "@/stores/repoStore";
 import { CLOSING_HINT, useNoticeStore } from "@/stores/noticeStore";
 import { useHomeDir } from "@/hooks/useHomeDir";
-import { getFocusables } from "@/lib/dialogKeys";
 import type { HeadInfo } from "@/lib/tauri";
 import { repoName, tildePath } from "@/lib/displayPath";
 import { focusBack } from "@/lib/focusBack";
@@ -34,13 +33,51 @@ export function Topbar({ routes, head, children }: TopbarProps) {
       <YouAre routes={routes} head={head} />
       <NoticeSign />
       <div className="tools">{children}</div>
-      <div className="your-line" aria-hidden="true">
-        {/* 推送時沿線前進的小金箔屬 Phase 6，這裡先靜置（.run 才顯示） */}
-        <svg className="carriage" id="carriage">
-          <use href="#flake" />
-        </svg>
-      </div>
+      <YourLine />
     </header>
+  );
+}
+
+// 你的線與沿線的小金箔：這個 repo 在 push 時，金箔照進度沿線前進（同基準：按下時量一次線長、決定要不要跑，
+// 每個進度事件放一次位置，CSS 過渡把那一步抹平）；結束時淡出，240ms 後歸位——拿掉行內的位置、回到 CSS 的起點，
+// DOM 跟沒推過一樣。有人要求減少動態就不跑
+function YourLine() {
+  const repoId = useRepoStore((s) => s.repoId);
+  const pushPull = useRepoStore((s) => s.pushPull);
+  const pushing = pushPull.op === "push" && pushPull.repoId === repoId;
+  const percent = pushing ? (pushPull.percent ?? 0) : 0;
+  const carriage = useRef<SVGSVGElement>(null);
+  // 這一趟的線長；null = 沒在跑
+  const span = useRef<number | null>(null);
+  const home = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    const el = carriage.current;
+    if (!pushing || !el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // 上一趟的歸位還沒到就又按：不讓它把這一趟拉回起點
+    clearTimeout(home.current);
+    span.current = (el.parentElement?.clientWidth ?? 0) - 18;
+    el.classList.add("run");
+    return () => {
+      span.current = null;
+      el.classList.remove("run");
+      home.current = setTimeout(() => el.removeAttribute("style"), 240);
+    };
+  }, [pushing]);
+
+  useLayoutEffect(() => {
+    const el = carriage.current;
+    if (el && span.current !== null) el.style.transform = `translateX(${((percent / 100) * span.current).toFixed(1)}px)`;
+  }, [pushing, percent]);
+
+  useEffect(() => () => clearTimeout(home.current), []);
+
+  return (
+    <div className="your-line" aria-hidden="true">
+      <svg className="carriage" id="carriage" ref={carriage}>
+        <use href="#flake" />
+      </svg>
+    </div>
   );
 }
 
@@ -103,13 +140,13 @@ function NoticeSign() {
   const dismiss = () => {
     const from = notice?.from;
     clear();
-    if (from) focusBack(typeof from === "function" ? from() : document.getElementById(from));
+    focusBack(typeof from === "function" ? from() : from ? document.getElementById(from) : null);
   };
-  // Keep open：取消等待中的關閉（訂閱 noticeStore 的那支送 app_cancel_close）。對話框開著時按鈕不見了，焦點交回對話框
+  // Keep open：取消等待中的關閉（訂閱 noticeStore 的那支送 app_cancel_close）。按鈕跟著提示不見：對話框開著時
+  // 焦點交回對話框（focusBack 沒有元素時只做這件事）
   const keepOpen = () => {
     clear();
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
-    if (dialog) getFocusables(dialog)[0]?.focus();
+    focusBack(null);
   };
   const title = !notice
     ? undefined

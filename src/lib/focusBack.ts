@@ -1,8 +1,17 @@
+import { getFocusables } from "@/lib/dialogKeys";
+
 /**
  * 焦點還給某個元素（站牌提示的 ×）：看得見就給它；看不見（所在的分頁藏起來了）就退回那個 tabpanel
- * 的 tab；都不行就不動。焦點落在看不見的元素上，鍵盤使用者就迷路了（Phase 5 計畫 5a step 4，G7）
+ * 的 tab；都不行就不動。焦點落在看不見的元素上，鍵盤使用者就迷路了（Phase 5 計畫 5a step 4，G7）。
+ * 全窗對話框開著、元素不在它裡面（在遮罩底下，或沒有元素）：交回對話框的第一個可聚焦元素——站牌提示浮在遮罩上，
+ * 還給遮罩底下的按鈕的話，鍵盤焦點離開對話框，再按 Enter 就在對話框開著時又按一次（Clone 開著時 push 失敗）
  */
 export function focusBack(el: HTMLElement | null): void {
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
+  if (dialog && !(el && dialog.contains(el))) {
+    getFocusables(dialog)[0]?.focus();
+    return;
+  }
   if (!el?.isConnected) return;
   if (visible(el)) {
     el.focus();

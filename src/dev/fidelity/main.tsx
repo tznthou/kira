@@ -4,7 +4,7 @@
 //   ?on=<branch>         先 checkout 到那條分支
 //   ?state=<name>[,...]  站牌的狀態：資料類（behind、diverged、no-upstream、no-remote、detached、
 //                        signed-out）開機前轉換 fixture（states.ts）；畫面類（connecting、account-menu、
-//                        error-*）開機後直接設狀態（同基準的 applyState，不模擬操作）；graph 的狀態
+//                        error-*、closing*）開機後直接設狀態（同基準的 applyState，不模擬操作）；graph 的狀態
 //                        （loading、empty、young、routes、new-branch、head-beyond、lodger、long-refs）與側欄的
 //                        （opening、pruned、branches-error）也是資料類。opening 的讀取永不回應；branches-error
 //                        走真實錯誤路徑，它的 console.error 要對得上預期錯誤帳本（states.ts 的 failures）。
@@ -21,6 +21,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { mockWindows } from "@tauri-apps/api/mocks";
+import { emit } from "@tauri-apps/api/event";
 import App from "@/App";
 import "@/index.css";
 import { initTheme, useThemeStore } from "@/stores/themeStore";
@@ -348,9 +349,46 @@ async function applyViewState(s: string, d: FixtureData): Promise<void> {
       // 按了 Commit、git 沒設身分（基準 NOTICES：焦點回 Commit）
       notice.show({ ...commitNotice({ code: "GIT_IDENTITY_MISSING" }), from: () => document.getElementById("commit") });
       break;
+    // 關視窗時有傳輸在跑：後端擋下第一次關閉、送 close-pending。走 App 的事件路徑，站牌選哪一句也一起驗到
+    case "closing":
+      // push 到 40% 時關了視窗（同基準）：這個 repo 唯一的傳輸 → 說 push
+      pushAt(40);
+      await closePending();
+      break;
+    case "closing-transfer":
+      // 換過 repo：push 在另一個 repo 跑，這個 repo 的按鈕閒著 → 通用句
+      useRepoStore.getState().beginTransfer();
+      await closePending();
+      break;
+    case "closing-dialog": {
+      // push 進行中打開 Clone，再關視窗：等待提示浮在對話框的遮罩上（同基準 openClone() + closing）
+      pushAt(40);
+      const clone = [...document.querySelectorAll<HTMLButtonElement>(".sidebar button")].find(
+        (b) => b.textContent?.trim() === "Clone",
+      );
+      if (!clone) throw new Error("fidelity: no Clone button in the sidebar");
+      clone.click();
+      await waitFor(() => document.querySelector('[role="dialog"][aria-modal="true"]'), "the Clone dialog");
+      await closePending();
+      break;
+    }
     default:
       // 資料類（fixtureFor 已套用）
       return;
   }
   await settle();
+}
+
+/** 這個 repo 的 push 跑到 percent%（同基準 setBusy("push") 加標籤）：工具列忙、傳輸計數 1 */
+function pushAt(percent: number): void {
+  const repo = useRepoStore.getState();
+  repo.startPushPull("push", repo.repoId!);
+  repo.updateProgress(percent);
+  repo.beginTransfer();
+}
+
+/** 後端送 close-pending，等站牌換成等待提示 */
+async function closePending(): Promise<void> {
+  await emit("transport:close-pending", { close_id: 1 });
+  await waitFor(() => document.querySelector("#notice.wait"), "the waiting notice");
 }

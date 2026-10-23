@@ -166,7 +166,18 @@ describe("fidelity states: data transforms", () => {
   });
 
   it("test_fidelityStates_viewOnlyStates_leaveTheDataAlone", () => {
-    for (const s of ["account-menu", "error-push", "error-pull", "error-refresh", "error-open", "error-signout", "error-checkout"]) {
+    for (const s of [
+      "account-menu",
+      "error-push",
+      "error-pull",
+      "error-refresh",
+      "error-open",
+      "error-signout",
+      "error-checkout",
+      "closing",
+      "closing-transfer",
+      "closing-dialog",
+    ]) {
       expect(fixtureFor(null, [s]), s).toEqual(shared());
     }
   });
