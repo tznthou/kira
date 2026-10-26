@@ -6,6 +6,19 @@
 
 開源之前的開發在私有 repo `kira-app` 進行：條目裡的「kira-app PR #N」與 commit hash 指的是那邊，公開 repo 的 PR 從 #1 重新編號。
 
+## [2026-10-26] — push / pull 移出主執行緒，關視窗等傳輸跑完
+
+### 調整
+
+- 設計抉擇「git2-rs 而非 shell out git CLI」那句改寫：push / pull 也改成 async command 了，原本的「還是同步 command，改成 async 排在後續工作」已經不對。順便寫出傳輸中關視窗會怎樣（先擋下、跑完自己關；再關一次立刻結束，只切網路）：以前 push 佔著主執行緒，關視窗本來就只能排在它後面；現在視窗照常回應，關的時候 Kira 怎麼處理要寫出來
+
+### 技術細節（不進 README，留 CHANGELOG 記錄）
+
+- 同一個 repo 的 stage、commit、分支操作碰上 push / pull 正拿著寫入鎖時不等，回 `REPO_BUSY`，照各操作既有的失敗提示：這些是同步 command、跑在主執行緒，等鎖就是整個視窗卡到傳輸結束
+- ⌘Q 擋不下來，就在結束前等傳輸跑完。關視窗擋得下來：站牌換成黃色的等待提示（「Closing after the push.」），傳輸都成功才自動關；有一個失敗就取消、換成失敗句，不讓人以為推上去了。立刻結束只切網路段，pull 正在 checkout 的話寫完才結束，不會留下寫一半的工作目錄。500ms 內連點兩下關閉算一下
+- push / pull 回 `AUTH_FAILED`（會登出）只剩一種情況：拿交出去的那把 token 問 GitHub 的 `/user`，回 401。以前撤銷的 token 被說成「Network error.」、一直留在 keychain；遠端回 401 卻沒給能用的認證方式時反而登出——這種現在回新碼 `ACCESS_DENIED`（「Push failed.」），不登出
+- push / pull 結束不管成功失敗，都重讀 status 與分支：pull 的 checkout 寫到一半失敗時 index 與 ref 都沒動，watcher 沒有事件可報
+
 ## [2026-10-09b] — diff 移出主執行緒，送到畫面的量有上限
 
 ### 調整

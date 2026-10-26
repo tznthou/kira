@@ -200,7 +200,7 @@ kira/
 ## 設計抉擇
 
 - **Tauri 而非 Electron**：bundle size 從動輒 100 MB+ 砍到個位數 MB，記憶體占用差一個數量級。代價是要寫 Rust——不過 Rust 處理 git2-rs 比 Node.js wrapper 直接太多。
-- **git2-rs 而非 shell out git CLI**：避開「user PATH 有沒有 git、版本對不對、locale 影響輸出格式」三大不穩定來源。代價是 libgit2 是同步 API，而 Tauri 的同步 command 跑在主執行緒，重活會讓畫面卡住。diff 已經改成 async command，丟到 thread pool 去算，一次送到畫面的量也設了上限（超過的檔整檔收合，只列檔名與大小）；push / pull 還是同步 command，改成 async 排在後續工作。
+- **git2-rs 而非 shell out git CLI**：避開「user PATH 有沒有 git、版本對不對、locale 影響輸出格式」三大不穩定來源。代價是 libgit2 是同步 API，而 Tauri 的同步 command 跑在主執行緒，重活會讓畫面卡住。diff 已經改成 async command，丟到 thread pool 去算，一次送到畫面的量也設了上限（超過的檔整檔收合，只列檔名與大小）。push / pull 也改成 async command 了，傳輸期間視窗照常回應。傳輸還在跑時關視窗，Kira 會先擋下、等它跑完自己關；再關一次就立刻結束，但只切斷網路，正在寫進 repo 的部分照樣寫完。
 - **Capability-based IPC**：路徑只從 Rust 端的原生檔案選擇器或近期清單進來，其他指令一律收 token。最早有 7 個指令都直接收路徑，現在信任邊界只剩這幾個入口，而且沒有一個讓 webview 自己決定路徑。
 - **不引入 Redux**：Zustand 對 desktop app 的狀態量級剛好，不需要 Redux 的儀式感。
 

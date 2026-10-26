@@ -6,6 +6,19 @@ This file tracks notable changes to the README. Format inspired by [Keep a Chang
 
 Before the source was opened, development happened in a private repository, `kira-app`. "kira-app PR #N" and the commit hashes in those entries point there; pull requests in this repository start again at #1.
 
+## [2026-10-26] — Push and pull leave the main thread, and closing waits for them
+
+### Changed
+
+- Design choices, git2-rs: push / pull are async commands now, so "still sync commands, moving them is queued" no longer holds. The sentence also says what closing the window does mid-transfer: Kira holds it open until the transfer finishes, and a second close quits at once, cutting only the network side. Before, a push held the main thread, so a close simply waited behind it; now that the window keeps responding, what a close does has to be spelled out
+
+### Technical notes (not in the README; kept here for the record)
+
+- A stage, commit or branch operation that finds a push or pull holding the repo's write lock no longer waits: it returns `REPO_BUSY` and fails with that operation's usual notice. These are sync commands on the main thread, and waiting there would freeze the whole window until the transfer ended
+- Quitting (⌘Q) can't be blocked, so the app waits for transfers before it exits. Closing the window can: the station sign turns into an amber waiting notice ("Closing after the push."), the window closes by itself once every transfer succeeds, and a failure cancels that and puts the failure on the sign, so nobody walks away thinking the push went through. Quitting at once cuts only the network side: a pull already checking out finishes first instead of leaving a half-written working tree. Two clicks on close within 500ms count as one
+- A push or pull now returns `AUTH_FAILED`, which signs you out, in one case only: GitHub's `/user`, asked with the token that was handed over, answers 401. A revoked token used to come back as "Network error." and stay in the keychain, while a 401 that offered no usable way to authenticate signed you out though no token was at fault; that case is the new `ACCESS_DENIED` ("Push failed."), and you stay signed in
+- When a push or pull ends, either way, the status and branches are read again: a pull whose checkout fails halfway changes files without touching the index or any ref, so the watcher has nothing to report
+
 ## [2026-10-09b] — Diffs move off the main thread, and what reaches the screen is capped
 
 ### Changed

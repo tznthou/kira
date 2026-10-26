@@ -38,6 +38,7 @@ cargo clippy         # Rust lint（零警告為標準）
 - diff 上色器同理（Phase 5 起）：`src/lib/v8-highlight.js` 是基準 highlight 區塊的逐字副本（同一支腳本產生、`--check` 一併驗），型別在手寫的 `v8-highlight.d.ts`。語料 `src/tests/fixtures/highlight-corpus.js` 由 vitest（V8）與 `mockup/tools/hl_probe.mjs`（Node + WebKit）共用：app 跑在 JSC 上，正規式結果可能跟 V8 不同，改上色器（＝改基準）兩關都要過。src 不放原始雙向控制字元（`rawBidi.test.ts` 擋），要用就寫成跳脫序列
 - 已移植成 v8 的節點只帶 v8 class，不混 Tailwind utility（utilities 層會蓋過 components 層）
 - macOS Overlay 標題列：站牌是 `data-tauri-drag-region="deep"`；沒有站牌的畫面、蓋住站牌的全窗遮罩（對話框）要自己在頂端加 60px 拖曳帶（`components/ui/TitleBarDragStrip`），否則視窗拖不動；deep 子樹裡的非互動彈出物（選單）設 `data-tauri-drag-region="false"`，否則按住會拖動視窗、雙擊會 zoom
+- 堆疊層：`.app` 不自成堆疊層（基準拿掉了它的 `z-index: 1`），裡面的元素直接跟 root 的全窗對話框比 z-index。全窗對話框一律 `z-50`（Clone、device code 掛在 root，分支的對話框在 `.app` 裡；同值時 DOM 在後的 root 對話框在上）；`.app` 裡只有站牌提示可以高過 50（`.notice` 是 60：等待提示與失敗句都要浮在遮罩上，對話框開著時才看得到），其他元素低於 50
 - 殼層操作（pull / push / refresh / 開 repo / 登入登出）的失敗一律寫進 `noticeStore`（站牌上的提示），不另做行內錯誤；只有使用者發起的操作清它，watcher / focus 觸發的背景 refresh 不清
 - v8 CSS 變數不得落在 Tailwind theme 命名空間（同名會蓋掉 theme 層、悄悄改掉 utility 的值；sync 腳本會擋）；基準不依賴瀏覽器預設值（按鈕 padding、tab-size 都明寫）
 - 過渡期：舊 `--color-*` token 是 v8 變數的別名（`index.css` 的 `@theme static`），各區移植後刪；主題寫在 `html[data-theme]`（`light` / `dark`），強調色寫在 `html[data-line]`（App 依路線圖寫入）
