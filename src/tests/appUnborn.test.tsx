@@ -110,7 +110,7 @@ function openUnbornRepo() {
     loading: false,
     commitLoading: false,
     refreshing: false,
-    pushPull: { op: null, repoId: null, percent: null },
+    pushPull: { op: null, repoId: null, percent: null, opId: 0 },
     aheadBehind: NO_UPSTREAM,
     aheadBehindRequestId: 0,
   });

@@ -140,7 +140,7 @@ function openRepoInStore() {
     commitLoading: false,
     refreshing: false,
     refreshSource: null,
-    pushPull: { op: null, repoId: null, percent: null },
+    pushPull: { op: null, repoId: null, percent: null, opId: 0 },
     aheadBehind: SYNCED,
     aheadBehindRequestId: 0,
     branches: [],
@@ -344,10 +344,13 @@ describe("App: closing the window while a transfer runs", () => {
   it("test_closing_aFailureLineReplacingIt_cancelsThatRound", async () => {
     const { container } = await renderApp();
     const push = await startPush(container);
+    // 失敗收尾的補讀也延後 600ms：在假計時器底下讓它失敗、推過 600ms（見檔頭的延後讀取守衛）
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     await emit("transport:close-pending", { close_id: 3 });
     await act(async () => push.reject({ code: "NETWORK_ERROR" }));
-    await waitFor(() => expect(topbarText(container)).toBe("Push failed. Network error."));
+    expect(topbarText(container)).toBe("Push failed. Network error.");
     expect(mocked.cancelPendingClose).toHaveBeenCalledWith(3);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(600)));
   });
 
   it("test_closing_startingAPush_cancelsThatRound", async () => {
@@ -534,15 +537,65 @@ describe("App: closing the window while a transfer runs", () => {
     expect(topbarText(container)).toBe("Push failed. Network error.");
   });
 
-  it("test_transfers_whenTheLastEnds_withNothingSkipped_noRefreshRuns", async () => {
+  it("test_transfers_theSkippedRefreshWhenATransferElsewhereEnds_failsSilentlyToo", async () => {
+    // 上一條的補刷併進了這個 repo 的收尾；傳輸在別的 repo 時沒有收尾可併，補刷自己跑，失敗一樣不提示（站牌可能是
+    // 那次傳輸的失敗句，例如等待關閉時收到的 close-cancelled）
     const { container } = await renderApp();
-    const push = await startPush(container);
-    expect(transfers()).toBe(1);
+    setTransfers(1);
+    await emit("repo:external-change", { repo_id: REPO });
+    act(() => useNoticeStore.getState().show({ title: "Push failed.", from: "push" }));
     mocked.getStatus.mockClear();
-    await act(async () => push.reject({ code: "NETWORK_ERROR" }));
-    await waitFor(() => expect(transfers()).toBe(0));
+    mocked.getGraph.mockRejectedValue({ code: "GIT_ERROR" });
+    setTransfers(0);
+    await waitFor(() => expect(mocked.getStatus).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(useRepoStore.getState().refreshing).toBe(false));
+    expect(topbarText(container)).toBe("Push failed.");
+  });
+
+  it("test_transfers_whenTheLastEnds_withNothingSkipped_noRefreshRuns", async () => {
+    // 傳輸在別的 repo：這個 repo 沒有收尾補讀，多送的 refresh 才看得出來
+    await renderApp();
+    setTransfers(1);
+    mocked.getStatus.mockClear();
+    setTransfers(0);
     await act(async () => {});
     expect(mocked.getStatus).not.toHaveBeenCalled();
+  });
+
+  it("test_transfers_aSkippedRefreshAndTheRereadAfterThePushHere_goOutAsOneSeries", async () => {
+    // 同一個 repo：收尾補讀讀的就是補刷要讀的（repo 資訊在略過 watcher 事件時讀過），不另外送一串——同樣的 sync 讀取
+    // 在主執行緒上跑兩次，連點兩下關閉的後一下要多等一倍
+    const { container } = await renderApp();
+    const push = await startPush(container);
+    await emit("repo:external-change", { repo_id: REPO });
+    const ipc = [mocked.getGraph, mocked.getAheadBehind, mocked.getStatus, mocked.listBranches, mocked.getRepoInfo];
+    ipc.forEach((m) => m.mockClear());
+    await act(async () => push.resolve({ success: true, upstream_set: null }));
+    await waitFor(() => expect(transfers()).toBe(0));
+    await waitFor(() => expect(mocked.listBranches).toHaveBeenCalled());
+    await act(async () => {});
+    for (const m of ipc) expect(m).toHaveBeenCalledTimes(1);
+  });
+
+  it("test_transfers_aSkippedRefreshGoesIntoTheRereadHere_evenWithAnotherTransferRunning", async () => {
+    // 這裡的 push 結束時別的 repo 還在傳：之前略過的由收尾讀到，全部結束時不再補；收尾之後才略過的才補
+    const { container } = await renderApp();
+    const push = await startPush(container);
+    act(() => useRepoStore.setState((s) => ({ transfersInFlight: s.transfersInFlight + 1 })));
+    await emit("repo:external-change", { repo_id: REPO });
+    mocked.listBranches.mockClear();
+    await act(async () => push.resolve({ success: true, upstream_set: null }));
+    await waitFor(() => expect(mocked.listBranches).toHaveBeenCalled());
+    expect(transfers()).toBe(1);
+    mocked.getStatus.mockClear();
+    setTransfers(0);
+    await act(async () => {});
+    expect(mocked.getStatus).not.toHaveBeenCalled();
+
+    setTransfers(1);
+    await emit("repo:external-change", { repo_id: REPO });
+    setTransfers(0);
+    await waitFor(() => expect(mocked.getStatus).toHaveBeenCalledTimes(1));
   });
 
   it("test_transfers_aBackgroundRefreshRunningWhenOneStarts_skipsTheBranchStatsUntilTheEnd", async () => {
@@ -658,6 +711,22 @@ describe("App: closing the window while a transfer runs", () => {
     expect(mocked.getGraph).toHaveBeenCalledWith(REPO);
   });
 
+  it("test_closing_theRereadAfterAFailedPush_waits600msFromTheClosePending", async () => {
+    const { container } = await renderApp();
+    const push = await startPush(container);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    await emit("transport:close-pending", { close_id: 40 });
+    [mocked.getGraph, mocked.getStatus].forEach((m) => m.mockClear());
+    await act(async () => push.reject({ code: "NETWORK_ERROR" }));
+    expect(mocked.getGraph).not.toHaveBeenCalled();
+    expect(mocked.getStatus).not.toHaveBeenCalled();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(599)));
+    expect(mocked.getGraph).not.toHaveBeenCalled();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1)));
+    expect(mocked.getGraph).toHaveBeenCalledWith(REPO);
+    expect(mocked.getStatus).toHaveBeenCalledWith(REPO);
+  });
+
   it("test_closing_theSkippedRefreshAtTheEnd_waits600msFromTheClosePending", async () => {
     const { container } = await renderApp();
     const push = await startPush(container);
@@ -686,6 +755,22 @@ describe("App: closing the window while a transfer runs", () => {
     expect(mocked.getGraph).not.toHaveBeenCalled();
     await act(async () => void (await vi.advanceTimersByTimeAsync(1)));
     expect(mocked.getGraph).toHaveBeenCalledWith(OTHER);
+  });
+
+  it("test_closing_theDelayedRereadAfterAPush_isDroppedWhenTheRepoChangesMeanwhile", async () => {
+    const { container } = await renderApp();
+    const push = await startPush(container);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    await emit("transport:close-pending", { close_id: 42 });
+    await act(async () => push.resolve({ success: true, upstream_set: null }));
+    // 延後的那 600ms 裡換到別的 repo（開 repo 自己會讀）
+    mocked.openRecentRepo.mockResolvedValue({ repo_id: OTHER, info: OTHER_INFO });
+    fireEvent.click(container.querySelector('.repo-item[title="/tmp/other"]')!);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    expect(useRepoStore.getState().repoId).toBe(OTHER);
+    mocked.getGraph.mockClear();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(600)));
+    expect(mocked.getGraph).not.toHaveBeenCalled();
   });
 
   it("test_closing_aTransferStartingWithinThe600ms_keepsTheSkippedRefreshOwed", async () => {

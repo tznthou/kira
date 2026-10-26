@@ -77,7 +77,7 @@ beforeEach(() => {
     commitLoading: false,
     refreshing: false,
     refreshSource: null,
-    pushPull: { op: null, repoId: null, percent: null },
+    pushPull: { op: null, repoId: null, percent: null, opId: 0 },
   });
   useNoticeStore.setState({ notice: null });
   vi.spyOn(console, "error").mockImplementation(() => {});

@@ -79,7 +79,7 @@ describe("App handleRefresh", () => {
       workingTreeStatus: { staged: [], unstaged: [], conflicted: [], unstaged_truncated: false },
       loading: false,
       commitLoading: false,
-      pushPull: { op: null, repoId: null, percent: null },
+      pushPull: { op: null, repoId: null, percent: null, opId: 0 },
       aheadBehind: {
         ahead: 1,
         behind: 0,

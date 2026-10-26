@@ -50,7 +50,7 @@ function resetStore(overrides: Partial<ReturnType<typeof useRepoStore.getState>>
     loading: false,
     commitLoading: false,
     refreshing: false,
-    pushPull: { op: null, repoId: null, percent: null },
+    pushPull: { op: null, repoId: null, percent: null, opId: 0 },
     // 預設：有 upstream、領先 1（ahead 0 會撞上「沒東西可推」停用）
     aheadBehind: sync(1, 0),
     aheadBehindRequestId: 0,
@@ -180,7 +180,7 @@ describe("Toolbar", () => {
   });
 
   it("test_toolbar_pushing_showsThePercentage", () => {
-    resetStore({ aheadBehind: sync(2, 0), pushPull: { op: "push", repoId: REPO, percent: 37 } });
+    resetStore({ aheadBehind: sync(2, 0), pushPull: { op: "push", repoId: REPO, percent: 37, opId: 1 } });
     const { pull, push, refresh } = renderToolbar();
     expect(label(push)).toBe("37%");
     expect(push.title).toBe("Pushing to origin…");
@@ -191,13 +191,13 @@ describe("Toolbar", () => {
 
   // 小 packfile 不觸發進度事件：percent 可能整段推送都是 null（同基準第一格寫 0%）
   it("test_toolbar_pushingWithoutProgress_saysZeroPercent", () => {
-    resetStore({ pushPull: { op: "push", repoId: REPO, percent: null } });
+    resetStore({ pushPull: { op: "push", repoId: REPO, percent: null, opId: 1 } });
     const { push } = renderToolbar();
     expect(label(push)).toBe("0%");
   });
 
   it("test_toolbar_pulling_saysPulling", () => {
-    resetStore({ pushPull: { op: "pull", repoId: REPO, percent: null } });
+    resetStore({ pushPull: { op: "pull", repoId: REPO, percent: null, opId: 1 } });
     const { pull } = renderToolbar();
     expect(label(pull)).toBe("Pulling…");
     expect(pull.title).toBe("Pulling from origin…");
@@ -276,7 +276,7 @@ describe("Toolbar", () => {
   });
 
   it("test_toolbar_publishing_saysPublishing", () => {
-    resetStore({ aheadBehind: NO_UPSTREAM, pushPull: { op: "push", repoId: REPO, percent: 50 } });
+    resetStore({ aheadBehind: NO_UPSTREAM, pushPull: { op: "push", repoId: REPO, percent: 50, opId: 1 } });
     expect(renderToolbar().push.title).toBe("Publishing to origin…");
   });
 
@@ -376,7 +376,7 @@ describe("Toolbar", () => {
   });
 
   it("test_toolbar_pushPullStateForOtherRepo_doesNotShowAsTransporting", () => {
-    resetStore({ pushPull: { op: "push", repoId: OTHER, percent: 50 } });
+    resetStore({ pushPull: { op: "push", repoId: OTHER, percent: 50, opId: 1 } });
     const { push } = renderToolbar();
     expect(push.disabled).toBe(false);
     expect(label(push)).toBe("Push");

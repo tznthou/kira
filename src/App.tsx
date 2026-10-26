@@ -171,44 +171,62 @@ function App() {
     [applyOpenResult, reportOpenFailure]
   );
 
-  // commit / push / pull 成功後重載 graph。失敗時提示分兩種：commit 後要說「commit 已存」，
-  // push / pull 之後只寫結論（那時沒有新 commit 可講）
-  const reloadGraph = useCallback(async (after: "commit" | "transport") => {
+  // commit / push / pull 之後重載。commit：graph、ahead/behind 與 repo 資訊（status 由 Changes 自己重讀）。push / pull
+  // 結束（ok = 成功）再加 status、分支與 stats，照背景的處理（讀不到留著舊清單）：pull 的 checkout 寫到一半失敗時 index
+  // 與 ref 都沒動，watcher 沒有收尾事件。repo 資訊只在成功後讀：失敗後讀不到的話 repoInfo 會被清成 null（工具列停用、
+  // title 寫 Detached HEAD），而只有成功才可能動到 HEAD。
+  // 失敗提示分三種：commit 後要說「commit 已存」；push / pull 成功後只寫結論（那時沒有新 commit 可講）；push / pull 失敗後
+  // 什麼都不說（站牌留著傳輸自己的失敗句）
+  const reloadGraph = useCallback(async (after: "commit" | "transport", ok = true) => {
     const repoIdNow = useRepoStore.getState().repoId;
     if (!repoIdNow) return;
+    const transport = after === "transport";
+    const failed = transport ? SHELL_NOTICES.reloadAfterTransport : SHELL_NOTICES.reloadAfterCommit;
     try {
       const [graph, , infoRead] = await Promise.all([
         getGraph(repoIdNow),
         useRepoStore.getState().refreshAheadBehind(),
         // 空 repo 的第一筆 commit 讓 HEAD 從 unborn 變成有分支：repoInfo.head_branch 要重讀，
         // 否則工具列寫「Detached HEAD」直到 watcher 觸發的 refresh
-        after === "commit" ? useRepoStore.getState().refreshRepoInfo() : true,
+        ok ? useRepoStore.getState().refreshRepoInfo() : true,
+        transport ? useRepoStore.getState().refreshStatus({ source: "background" }) : null,
+        transport ? useRepoStore.getState().refreshBranches({ source: "background" }) : null,
       ]);
       if (useRepoStore.getState().repoId !== repoIdNow) return;
-      // repo 資訊讀不到（repoInfo 已 fail closed、推拉停用）：算這次重載失敗，提示 commit 還在，
-      // 也不套新的 graph——提示說重載失敗，畫面就不能已經是新的
+      // repo 資訊讀不到（repoInfo 已 fail closed、推拉停用）：算這次重載失敗，也不套新的 graph——提示說重載失敗，
+      // 畫面就不能已經是新的
       if (!infoRead) {
-        useNoticeStore.getState().show(SHELL_NOTICES.reloadAfterCommit);
+        useNoticeStore.getState().show(failed);
         return;
       }
       // commit 後選剛 commit 的那站（新的 HEAD），跟這份 graph 一起寫入；push / pull 之後選取不動
       if (after === "commit") useGraphStore.getState().actions.adoptGraph(graph, headCommit(graph));
       else useGraphStore.getState().actions.setGraphData(graph);
+      // 追蹤 ref 動了：本機分支的 ↑↓ 全部重讀（同 handleRefresh）
+      const localNames = transport
+        ? (useRepoStore.getState().branches ?? []).filter((b) => !b.is_remote).map((b) => b.name)
+        : [];
+      if (localNames.length > 0) {
+        useRepoStore.setState({ branchStats: {} });
+        await useRepoStore.getState().refreshBranchStats(localNames);
+      }
     } catch (err) {
       console.error(`[kira] reload graph failed after ${after}:`, err);
-      if (useRepoStore.getState().repoId !== repoIdNow) return;
-      useNoticeStore
-        .getState()
-        .show(after === "commit" ? SHELL_NOTICES.reloadAfterCommit : SHELL_NOTICES.reloadAfterTransport);
+      if (useRepoStore.getState().repoId !== repoIdNow || !ok) return;
+      useNoticeStore.getState().show(failed);
     }
   }, []);
   const handleCommitDone = useCallback(() => reloadGraph("commit"), [reloadGraph]);
-  // 傳輸剛結束：等待中的關閉剛擋下的話，這串讀取延後（主執行緒被佔住時，連點兩下關閉會被量成兩下）。延後的期間
-  // 換了 repo 就不重載（呼叫端只在當下確認過是同一個 repo）
-  const handleTransportDone = useCallback(() => {
+  // 傳輸剛結束（工具列只在結束的還是自己那次時呼叫）：等待中的關閉剛擋下的話，這串讀取延後（主執行緒被佔住時，連點兩下
+  // 關閉會被量成兩下）。延後的期間換了 repo 就不重載（呼叫端只在當下確認過是同一個 repo）。
+  // 略過的背景 refresh 併進這串：收尾讀的就是補刷要讀的（repo 資訊在略過 watcher 事件時讀過），不另外送一串——同樣的
+  // sync 讀取在主執行緒上跑兩次，連點兩下關閉的後一下要多等一倍。之後才略過的（別的傳輸還在跑）照樣記成欠一次，全部
+  // 結束時補
+  const handleTransportDone = useCallback((ok: boolean) => {
     const repoIdNow = useRepoStore.getState().repoId;
+    if (useRepoStore.getState().refreshOwed) useRepoStore.setState({ refreshOwed: false });
     afterCloseReadDelay(() => {
-      if (useRepoStore.getState().repoId === repoIdNow) void reloadGraph("transport");
+      if (useRepoStore.getState().repoId === repoIdNow) void reloadGraph("transport", ok);
     });
   }, [reloadGraph]);
 

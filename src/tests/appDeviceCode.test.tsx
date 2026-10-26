@@ -54,7 +54,7 @@ describe("App: the device code dialog", () => {
       loading: false,
       commitLoading: false,
       refreshing: false,
-      pushPull: { op: null, repoId: null, percent: null },
+      pushPull: { op: null, repoId: null, percent: null, opId: 0 },
       aheadBehind: null,
       branches: [],
       branchesError: false,

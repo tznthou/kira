@@ -66,7 +66,7 @@ function resetStore() {
     statusUserPendingId: null,
     loading: false,
     commitLoading: false,
-    pushPull: { op: null, repoId: null, percent: null },
+    pushPull: { op: null, repoId: null, percent: null, opId: 0 },
     aheadBehind: null,
     aheadBehindRequestId: 0,
     refreshing: false,

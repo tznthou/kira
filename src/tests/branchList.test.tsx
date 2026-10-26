@@ -113,7 +113,7 @@ describe("BranchList", () => {
       branchOpRequestId: 0,
       refreshing: false,
       commitLoading: false,
-      pushPull: { op: null, repoId: null, percent: null },
+      pushPull: { op: null, repoId: null, percent: null, opId: 0 },
       aheadBehind: null,
     });
     useNoticeStore.setState({ notice: null });

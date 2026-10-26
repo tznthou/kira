@@ -189,10 +189,10 @@ describe("Topbar", () => {
 // （translateX = 進度 × (線寬 − 18)，取一位小數，同基準），結束時淡出、240ms 後歸位。有人要求減少動態就不跑
 describe("Topbar: the flake rides your line while a push runs", () => {
   const REPO = "AAAAAAAAAAAAAAAAAAAAA";
-  const IDLE = { op: null, repoId: null, percent: null };
+  const IDLE = { op: null, repoId: null, percent: null, opId: 0 };
   const carriage = (c: HTMLElement) => c.querySelector<SVGSVGElement>("#carriage")!;
   const push = (percent: number | null, repoId = REPO, op: "push" | "pull" = "push") =>
-    act(() => useRepoStore.setState({ pushPull: { op, repoId, percent } }));
+    act(() => useRepoStore.setState({ pushPull: { op, repoId, percent, opId: 1 } }));
 
   beforeEach(() => {
     mockedHomeDir.mockReset();

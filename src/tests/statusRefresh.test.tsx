@@ -125,7 +125,7 @@ describe("App: a working tree status that cannot be read", () => {
       loading: false,
       commitLoading: false,
       refreshing: false,
-      pushPull: { op: null, repoId: null, percent: null },
+      pushPull: { op: null, repoId: null, percent: null, opId: 0 },
       aheadBehind: null,
       aheadBehindRequestId: 0,
       branches: [],

@@ -21,6 +21,9 @@ interface PushPullState {
   op: "push" | "pull" | null;
   repoId: string | null;
   percent: number | null;
+  // 操作代號（閒置時 0）：settle 只認自己那次。只比 repoId 與 op 不夠——push 中換到別的 repo 再換回來、再按一次
+  // Push，同一個路徑拿回同一個 repoId，第一次的 settle 會清掉第二次的忙碌、替它收尾
+  opId: number;
 }
 
 interface RepoState {
@@ -107,7 +110,8 @@ interface RepoActions {
   // state in the canonical serial order: status → branches → ahead/behind →
   // repo_info. Returns whatever the op returned for caller-side notifications.
   runBranchOp: <T>(op: () => Promise<T>) => Promise<T>;
-  startPushPull: (op: "push" | "pull", repoId: string) => void;
+  /** 回傳這次的操作代號（settle 時拿來比） */
+  startPushPull: (op: "push" | "pull", repoId: string) => number;
   updateProgress: (percent: number | null) => void;
   clearPushPull: () => void;
   beginTransfer: () => void;
@@ -120,7 +124,12 @@ const INITIAL_PUSH_PULL: PushPullState = {
   op: null,
   repoId: null,
   percent: null,
+  opId: 0,
 };
+
+// 上一個發出去的操作代號。放在模組層級、不進 state：測試的 beforeEach 重設 state 時跟著歸零的話，上一條測試還沒
+// settle 的操作會跟新的撞號
+let lastOpId = 0;
 
 export const useRepoStore = create<RepoStore>((set, get) => ({
   // State
@@ -369,8 +378,11 @@ export const useRepoStore = create<RepoStore>((set, get) => ({
     }
   },
 
-  startPushPull: (op, repoId) =>
-    set({ pushPull: { op, repoId, percent: null } }),
+  startPushPull: (op, repoId) => {
+    const opId = ++lastOpId;
+    set({ pushPull: { op, repoId, percent: null, opId } });
+    return opId;
+  },
   updateProgress: (percent) =>
     set((s) => ({ pushPull: { ...s.pushPull, percent } })),
   clearPushPull: () => set({ pushPull: INITIAL_PUSH_PULL }),

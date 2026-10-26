@@ -15,8 +15,8 @@ interface ToolbarProps {
   unborn: boolean;
   /** 使用者按 Refresh：清提示、全刷（含 PR） */
   onRefresh: () => void;
-  /** push / pull 成功後重載 graph */
-  onTransportDone: () => void;
+  /** push / pull 結束（ok = 成功）後的收尾補讀；只在結束的還是自己那次時呼叫 */
+  onTransportDone: (ok: boolean) => void;
 }
 
 export function Toolbar({ repoId, unborn, onRefresh, onTransportDone }: ToolbarProps) {
@@ -106,17 +106,17 @@ export function Toolbar({ repoId, unborn, onRefresh, onTransportDone }: ToolbarP
   // 推送中標籤是百分比；小 packfile 可能整段都沒有進度事件（percent 一直是 null），照基準第一格寫 0%
   const pushLabel = transportOp === "push" ? `${pushPull.percent ?? 0}%` : publish ? "Publish" : "Push";
 
-  // settle path 共用 guard：repo 切換或新 op 開始後，舊請求 resolve/reject 不能覆蓋新狀態
-  const ifStillOurOp = (op: "push" | "pull", action: () => void) => {
-    const s = useRepoStore.getState().pushPull;
-    if (s.repoId === repoId && s.op === op) action();
+  // settle path 共用 guard：只認自己那次（操作代號）。repo 切換（applyOpenResult 清掉）或新 op 開始後，舊請求
+  // resolve/reject 不能覆蓋新狀態，也不能替新的那次收尾
+  const ifStillOurOp = (opId: number, action: () => void) => {
+    if (useRepoStore.getState().pushPull.opId === opId) action();
   };
 
   const runOp = async (op: "push" | "pull") => {
     if (!branch || !remote || (op === "pull" ? pullDisabled : pushDisabled)) return;
     const verb = op === "pull" ? "Pull" : publish ? "Publish" : "Push";
     useNoticeStore.getState().clear();
-    startPushPull(op, repoId);
+    const opId = startPushPull(op, repoId);
     // 不分 repo 的傳輸計數：送出前加、finally 一定減（不看操作代號，換過 repo 也減）。不為 0 時背景 refresh 略過
     useRepoStore.getState().beginTransfer();
     try {
@@ -131,19 +131,24 @@ export function Toolbar({ repoId, unborn, onRefresh, onTransportDone }: ToolbarP
       } else {
         await pullBranch(repoId, remote, branch);
       }
-      ifStillOurOp(op, clearPushPull);
-      if (useRepoStore.getState().repoId === repoId) onTransportDone();
+      // 收尾跟清狀態在同一個回呼裡：clearPushPull 把代號歸零，分兩次判斷的話第二次一定不成立、收尾永遠不跑
+      ifStillOurOp(opId, () => {
+        clearPushPull();
+        onTransportDone(true);
+      });
     } catch (err) {
       // Redact: log only the classified code, not the raw error object,
       // which can carry remote URLs / paths through git2's transparent variant.
       const code =
         typeof err === "object" && err !== null && "code" in err ? (err as { code: string }).code : "UNKNOWN";
       console.error(`[kira] ${op} failed: code=${code}`);
-      ifStillOurOp(op, () => {
+      ifStillOurOp(opId, () => {
         clearPushPull();
         useNoticeStore.getState().show({ ...transportErrorNotice(verb, err), from: op });
+        onTransportDone(false);
       });
     } finally {
+      // 收尾在這之前呼叫：略過的背景 refresh 要在計數歸零（App 隨即排下補刷）之前併進收尾
       useRepoStore.getState().endTransfer();
     }
   };
