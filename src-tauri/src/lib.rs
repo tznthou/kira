@@ -43,8 +43,14 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let gate = window.state::<Arc<TransportGate>>();
-                if gate.on_close_requested(Instant::now()) == CloseDecision::Block {
-                    api.prevent_close();
+                match gate.on_close_requested(Instant::now()) {
+                    CloseDecision::Allow => {}
+                    CloseDecision::Block => api.prevent_close(),
+                    // 立刻結束、還在寫本機：擋下關閉、藏起視窗，主執行緒回到事件迴圈，視窗才真的收掉；寫完由閘結束程式
+                    CloseDecision::Hide => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
                 }
             }
         })

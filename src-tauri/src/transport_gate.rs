@@ -57,6 +57,8 @@ pub enum Outcome {
 pub enum CloseDecision {
     Allow,
     Block,
+    /// 立刻結束、但還在寫本機：不放行，藏起視窗，寫完由閘結束程式
+    Hide,
 }
 
 /// 閘對外做的事。正式版是 `AppOutput`；測試換成記錄呼叫的實作
@@ -80,6 +82,8 @@ struct State {
     stopping: bool,
     /// 結束時網路段不等：等待中的關閉又按一次，或等待提示亮著時 Exit 開始
     quit_now: bool,
+    /// 立刻結束時還在寫本機、視窗已藏起來：最後一個寫本機的結束時由閘結束程式
+    exit_after_writing: bool,
     /// 第一次關閉被擋下、等著自動關：這一輪的序號
     close_pending: Option<u64>,
     last_close_id: u64,
@@ -213,9 +217,16 @@ impl TransportGate {
             return CloseDecision::Allow;
         }
         if s.close_pending.take().is_some() {
-            // 等待中的關閉又按一次：立刻結束，只切網路段（寫本機的由 on_exit 等它寫完）
+            // 等待中的關閉又按一次：立刻結束，只切網路段
             s.quit_now = true;
             s.stopping = true;
+            // 還在寫本機：放行的話 RunEvent::Exit 在主執行緒上等它寫完，視窗要等事件迴圈結束才收（藏也送不出去），
+            // 沒有反應的視窗掛在畫面上直到寫完，讓人想強制結束、checkout 反而寫一半。改成不放行、藏起視窗，
+            // 最後一個寫本機的結束時由閘結束程式（WriteGuard 的 drop）
+            if s.writing > 0 {
+                s.exit_after_writing = true;
+                return CloseDecision::Hide;
+            }
             return CloseDecision::Allow;
         }
         s.last_close_id += 1;
@@ -304,6 +315,11 @@ impl Drop for WriteGuard {
     fn drop(&mut self) {
         let mut s = self.gate.lock();
         s.writing -= 1;
+        if s.exit_after_writing && s.writing == 0 {
+            if let Some(out) = self.gate.out() {
+                out.exit();
+            }
+        }
         self.gate.changed.notify_all();
     }
 }
@@ -539,12 +555,11 @@ mod tests {
 
     #[test]
     fn quit_now_waits_for_a_transfer_writing_the_repo() {
+        // 等待提示亮著時按 ⌘Q = 立刻結束：Exit 在主執行緒上等寫完（關視窗那條改由 Hide 處理，見下一條）
         let (g, _) = gate();
         let pull = g.register(Op::Pull).unwrap();
         let local = g.enter_local().unwrap();
-        let t0 = Instant::now();
-        assert_eq!(g.on_close_requested(t0), CloseDecision::Block);
-        assert_eq!(g.on_close_requested(t0 + ms(600)), CloseDecision::Allow);
+        assert_eq!(g.on_close_requested(Instant::now()), CloseDecision::Block);
         let (rx, h) = exit_in_background(&g);
         let early = rx.recv_timeout(WAIT);
         drop(local);
@@ -560,6 +575,63 @@ mod tests {
             "once the writing ends, Exit returns without waiting for the network"
         );
         h.join().unwrap();
+    }
+
+    #[test]
+    fn a_second_close_while_writing_hides_the_window_and_exits_once_the_writing_ends() {
+        // 放行的話 Exit 會在主執行緒上等寫完，視窗要等事件迴圈結束才收：沒有反應的視窗掛在畫面上直到寫完
+        // （實機測過）。改成不放行、藏起視窗，寫完的那一刻結束
+        let (g, log) = gate();
+        let pull = g.register(Op::Pull).unwrap();
+        let local = g.enter_local().unwrap();
+        let t0 = Instant::now();
+        assert_eq!(g.on_close_requested(t0), CloseDecision::Block);
+        assert_eq!(g.on_close_requested(t0 + ms(600)), CloseDecision::Hide);
+        let p = g.peek();
+        assert!(p.quit_now && p.stopping, "{p:?}");
+        let exited_while_writing = exited(&log);
+        drop(local);
+        let exits = calls(&log).iter().filter(|c| *c == "exit").count();
+        drop(pull);
+        assert!(!exited_while_writing, "exited before the writing ended");
+        assert_eq!(
+            exits,
+            1,
+            "the end of the writing exits once: {:?}",
+            calls(&log)
+        );
+    }
+
+    #[test]
+    fn a_hidden_quit_waits_for_every_write_to_end() {
+        // 兩個 repo 的 pull 都在寫本機：最後一個寫完才結束
+        let (g, log) = gate();
+        let a = g.register(Op::Pull).unwrap();
+        let b = g.register(Op::Pull).unwrap();
+        let local_a = g.enter_local().unwrap();
+        let local_b = g.enter_local().unwrap();
+        let t0 = Instant::now();
+        assert_eq!(g.on_close_requested(t0), CloseDecision::Block);
+        assert_eq!(g.on_close_requested(t0 + ms(600)), CloseDecision::Hide);
+        drop(local_a);
+        let exited_after_first = exited(&log);
+        drop(local_b);
+        let exited_after_both = exited(&log);
+        drop((a, b));
+        assert!(!exited_after_first, "exited with a pull still writing");
+        assert!(exited_after_both, "did not exit after the last write ended");
+    }
+
+    #[test]
+    fn writing_that_ends_without_a_hidden_quit_does_not_exit() {
+        // 沒按立刻結束：寫完就只是寫完
+        let (g, log) = gate();
+        let pull = g.register(Op::Pull).unwrap();
+        let local = g.enter_local().unwrap();
+        assert_eq!(g.on_close_requested(Instant::now()), CloseDecision::Block);
+        drop(local);
+        drop(pull);
+        assert!(!exited(&log), "{:?}", calls(&log));
     }
 
     #[test]
