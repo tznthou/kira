@@ -344,7 +344,11 @@ Note:   把 refs/heads/<branch> 推到 remote 的同名分支。set_upstream=tru
         的 fork 不算沒有、不覆寫），push 成功後設成 <remote>/<branch>；選了立刻結束（見
         「結束與關視窗」）就不寫設定，回 upstream_set: false。
         REPOSITORY_NOT_CLEAN：merge / rebase / cherry-pick 進行中。
-        REJECTED：遠端拒絕（non-fast-forward，要先 pull）。
+        REJECTED：遠端不肯更新這個分支，有兩種來源：打包前就發現遠端有本機沒有的 commit
+        （non-fast-forward）；或遠端對這個 ref 回了拒絕——推的期間別人先推了、保護分支、
+        hook 擋下（只看有沒有回，不讀內容）。站牌一律寫「Pull first.」，保護分支與 hook
+        擋下的照做也沒用。本機路徑 / file:// 的遠端例外：推的期間別人先推了不會被拒，推完
+        直接蓋掉（libgit2 的 local transport 更新 ref 時不比對舊值）。
         ssh 網址回 NETWORK_ERROR（libgit2 沒開 ssh）。
 ```
 
