@@ -2,7 +2,7 @@
 
 Tauri v2 + React + TypeScript。Rust 後端（git2-rs），SVG 路線圖 Commit Graph，GitHub PR 整合。
 
-> 新 session 開始前，先讀取 `.claude/RESUME.md`（跨對話進度快照）。
+> 新 session 開始前，先讀取 Claude Code 記憶目錄的 `RESUME.md`（交接檔）。`.claude/RESUME.md` 是舊的進度快照，只在查舊紀錄時讀。
 
 ## 指令
 
