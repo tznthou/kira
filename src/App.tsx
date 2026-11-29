@@ -454,6 +454,7 @@ function App() {
         <Toolbar
           repoId={repoId}
           unborn={graphData?.head.oid === null && graphData.head.branch !== null}
+          head={graphData?.head ?? null}
           onRefresh={handleRefreshClick}
           onTransportDone={handleTransportDone}
         />

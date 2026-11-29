@@ -3,23 +3,25 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useRepoStore } from "@/stores/repoStore";
 import { useNoticeStore } from "@/stores/noticeStore";
 import { useShellBusy } from "@/hooks/useShellBusy";
-import { pushBranch, pullBranch, transportErrorNotice, type GitProgressEvent } from "@/lib/tauri";
+import { pushBranch, pullBranch, transportErrorNotice, type GitProgressEvent, type HeadInfo } from "@/lib/tauri";
 
 // v8 基準站牌的 Pull / Push / Refresh（0b §1–§2）。三顆要是 .tools 的直接子節點（間距靠 .tools 的
-// gap），所以回傳 fragment。停用的按鈕在 title 說原因，順序：忙碌 → unborn → detached → 沒 remote →
-// 未知 →（Pull）沒 upstream /（Push）沒東西可推。忙碌時三顆一起停，忙碌字樣寫在按下的那顆裡。
+// gap），所以回傳 fragment。停用的按鈕在 title 說原因，順序：忙碌 → unborn → 站牌與 repo 資訊的分支對不上 →
+// detached → 沒 remote → 未知 →（Pull）沒 upstream /（Push）沒東西可推。忙碌時三顆一起停，忙碌字樣寫在按下的那顆裡。
 interface ToolbarProps {
   repoId: string;
   /** HEAD 指向還沒有 commit 的分支（graph 的 HeadInfo：branch 有值、oid 為 null）。repoInfo.head_branch
    *  此時是 null，不判斷的話理由會寫成 detached */
   unborn: boolean;
+  /** 站牌畫的 HEAD（graph 的 HeadInfo）；graph 還沒載入時 null */
+  head: HeadInfo | null;
   /** 使用者按 Refresh：清提示、全刷（含 PR） */
   onRefresh: () => void;
   /** push / pull 結束（ok = 成功）後的收尾補讀；只在結束的還是自己那次時呼叫 */
   onTransportDone: (ok: boolean) => void;
 }
 
-export function Toolbar({ repoId, unborn, onRefresh, onTransportDone }: ToolbarProps) {
+export function Toolbar({ repoId, unborn, head, onRefresh, onTransportDone }: ToolbarProps) {
   const repoInfo = useRepoStore((s) => s.repoInfo);
   const pushPull = useRepoStore((s) => s.pushPull);
   const aheadBehind = useRepoStore((s) => s.aheadBehind);
@@ -58,18 +60,26 @@ export function Toolbar({ repoId, unborn, onRefresh, onTransportDone }: ToolbarP
 
   const branch = repoInfo?.head_branch ?? null;
   const remote = repoInfo?.remotes.find((r) => r === "origin") ?? repoInfo?.remotes[0] ?? null;
+  // 站牌與 Push 指的分支對不上：有傳輸在跑時，外部 git switch 只補讀 repo 資訊（Push 推的分支），graph
+  // （站牌）與計數要等傳輸結束才讀。這段期間按下去推 / 拉的是站牌沒寫的分支，計數也是舊分支的 → 兩顆都停，
+  // 等使用者按 Refresh（按的不受傳輸影響）或傳輸結束的補刷。站牌沒寫分支時不比：graph 還沒載入，
+  // 或 HEAD 讀不到（oid 與 branch 都是 null，站牌的 YouAre 不畫）。detached 的站牌寫 commit、branch 是 null
+  const signShowsHead = head !== null && (head.oid !== null || head.branch !== null);
+  const branchMismatch = signShowsHead && head.branch !== branch;
   // aheadBehind 為 null = 上游狀態未知（開 repo 載入中、讀取失敗）：兩顆都停、不顯示計數、標籤維持 Push
   const blocked = busy
     ? `Disabled while ${busy}`
     : unborn
       ? "No commits yet"
-      : !branch
-        ? "Detached HEAD — check out a branch first"
-        : !remote
-          ? "No remote configured"
-          : !aheadBehind
-            ? "Upstream status unknown — Refresh to retry"
-            : null;
+      : branchMismatch
+        ? "Branch changed outside Kira — Refresh to update"
+        : !branch
+          ? "Detached HEAD — check out a branch first"
+          : !remote
+            ? "No remote configured"
+            : !aheadBehind
+              ? "Upstream status unknown — Refresh to retry"
+              : null;
 
   const hasUpstream = aheadBehind !== null && aheadBehind.has_upstream;
   // 計數照 upstream 算：有 upstream 且追蹤 ref 解析得到。upstream 有設定卻解析不到（被 prune）時計數
