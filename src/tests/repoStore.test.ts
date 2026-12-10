@@ -388,7 +388,7 @@ describe("repoStore.refreshStatus: a status that cannot be read", () => {
     expect(useRepoStore.getState().statusError).toBe(false);
   });
 
-  // stage 後的重讀與超車它的背景重讀都失敗（Codex C-1）：使用者的那次不是最新也算數，不能由背景的那次替它留舊清單——
+  // stage 後的重讀與超車它的背景重讀都失敗：使用者的那次不是最新也算數，不能由背景的那次替它留舊清單——
   // 兩種完成順序都要清掉、說讀不到
   it("test_refreshStatus_userReadAndTheBackgroundReadThatOvertookIt_bothFail_userFirst_clearsTheList", async () => {
     const OLD: WorkingTreeStatus = { ...CLEAN_STATUS, unstaged: [{ path: "a.ts", status: "Modified" }] };
@@ -427,7 +427,7 @@ describe("repoStore.refreshStatus: a status that cannot be read", () => {
     expect(useRepoStore.getState().statusError).toBe(true);
   });
 
-  // Retry 在飛、背景重讀超車它、先失敗（手上沒有清單）：不替 Retry 決定，Retry 成功就寫進來（獨立審查員 CL-3 /
+  // Retry 在飛、背景重讀超車它、先失敗（手上沒有清單）：不替 Retry 決定，Retry 成功就寫進來（
   // Gemini：失敗一律蓋寫入序會把它丟掉，畫面停在讀不到）
   it("test_refreshStatus_retryOvertakenByABackgroundFailure_stillLandsItsSuccess", async () => {
     useRepoStore.setState({ repoId: REPO_A, statusError: true });

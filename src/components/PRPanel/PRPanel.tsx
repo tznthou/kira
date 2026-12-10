@@ -24,7 +24,7 @@ const errorCode = (err: unknown) =>
   typeof err === "object" && err !== null && "code" in err ? String((err as { code: unknown }).code) : "";
 
 // 清單讀不到時畫什麼（0b P5 §1.4）。後端先問 origin 是不是 github.com、再讀 token：沒有 remote 時就算未登入也是
-// 「非 GitHub」。未登入與非 GitHub 是狀態不是失敗，不記 console；rate limit 與其他失敗只記錯誤碼（安全 M01）
+// 「非 GitHub」。未登入與非 GitHub 是狀態不是失敗，不記 console；rate limit 與其他失敗只記錯誤碼
 function listFailure(err: unknown): ListState {
   const code = errorCode(err);
   switch (code) {

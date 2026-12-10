@@ -266,8 +266,8 @@ export function useCloneFlow({ open, onOpened }: UseCloneFlowOptions): UseCloneF
       const ui = mapCloneError(err);
       if (ui.code === "INVALID_CLONE_ID") {
         // settled — wait for the done event we must have received or are
-        // about to receive (SPEC.md `git_clone_cancel` Note + Codex
-        // finding #5).
+        // about to receive
+        // (SPEC.md `git_clone_cancel` Note).
         return;
       }
       // any other error during cancel is unusual; surface to UI but don't

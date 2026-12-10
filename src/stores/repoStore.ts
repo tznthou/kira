@@ -41,7 +41,7 @@ interface RepoState {
   // 先發後到的舊清單照樣丟（序號比寫入的小）。換 repo 時 applyOpenResult 把兩個都 bump，舊請求作廢
   // （同一個路徑重開拿回同一個 repoId，只比 repoId 不夠）
   // - 使用者還在等的那次（statusUserPendingId）：被背景重讀超車了也算數——兩次都失敗時不能由背景的那次替它
-  //   留舊清單（Codex C-1）；反過來背景的失敗先到時先留著，由它自己的結果決定（Retry 成功就寫進來）。
+  //   留舊清單；反過來背景的失敗先到時先留著，由它自己的結果決定（Retry 成功就寫進來）。
   //   寫進去的成功序號不比它小就不再等
   statusRequestId: number;
   statusWrittenId: number;

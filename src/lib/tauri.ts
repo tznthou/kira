@@ -548,7 +548,7 @@ export function pickCloneDest(): Promise<PickCloneDestResult | null> {
 // Sync rejects (Promise 直接 reject)：
 //   INVALID_URL / INVALID_PATH / DEST_EXISTS / CLONE_IN_PROGRESS
 //   / INSUFFICIENT_DISK_SPACE — 這些不會發 clone:done，UI 必須 try/catch
-//   invoke 把錯誤路徑接住（Codex/Gemini SOP finding #2，雙重 error 路徑）。
+//   invoke 把錯誤路徑接住（雙重 error 路徑）。
 //
 // Async settle (透過 clone:done event)：
 //   AUTH_FAILED / NETWORK_ERROR / CANCELLED / CLONE_FAILED + 任何來自 clone

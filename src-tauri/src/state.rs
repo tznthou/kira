@@ -121,7 +121,7 @@ impl PendingCloneDestLock {
     ///
     /// Non-consuming by design — a single picker call must support retry after
     /// network fail / cancel without re-picking. The entry survives until
-    /// `PENDING_CLONE_DEST_TTL`. Review observation (M3): a successful
+    /// `PENDING_CLONE_DEST_TTL`. A successful
     /// clone leaves the entry intact for up to 5 minutes, so a second
     /// `git_clone_start` on the same dest within that window passes this
     /// check. Acceptable because downstream gates close the loop: the dest

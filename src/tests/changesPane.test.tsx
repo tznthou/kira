@@ -222,8 +222,8 @@ describe("Changes pane: the reference's lists", () => {
   });
 
   // watcher / focus 的背景 refresh 不擋：每次 stage 後 400ms watcher 必然 refresh，擋了的話 stage → 打訊息 → ⌘↩
-  // 在大 repo 上每次都有一段被靜默吞掉的窗（獨立審查員 CL-1）；來源不明的照擋。來源不明那段在送出之前驗——送出之後
-  // 草稿已清、清單已重讀，按鈕本來就停用，驗不到這條規則（第二輪 CL-4）
+  // 在大 repo 上每次都有一段被靜默吞掉的窗；來源不明的照擋。來源不明那段在送出之前驗——送出之後
+  // 草稿已清、清單已重讀，按鈕本來就停用，驗不到這條規則
   it("test_changes_backgroundRefresh_doesNotBlockCommitOrBulk", async () => {
     setStatus(SOME, { refreshing: true, refreshSource: null });
     mocked.commit.mockResolvedValue({ oid: "0123456789abcdef0123456789abcdef01234567" });
@@ -398,7 +398,7 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
     expect(useRepoStore.getState().commitLoading).toBe(false);
   });
 
-  // commit 進行中 textarea 照基準不停用：等待期間新打的字不能被成功清掉（Codex C-2）
+  // commit 進行中 textarea 照基準不停用：等待期間新打的字不能被成功清掉
   it("test_changes_commitInFlight_editsMadeMeanwhileSurviveTheSuccess", async () => {
     setStatus(SOME);
     const op = deferred<{ oid: string }>();
@@ -416,8 +416,8 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
     expect(textarea(container).value).toBe("feat: x, and then some");
   });
 
-  // 換了 repo 才回來的 commit：新 repo 的 note、清單、選取都不動（Codex C-2 + 獨立審查員 CL-2）；送出的那份草稿照樣
-  // 清掉——它已經進了原本的 repo，而 textarea 是兩個 repo 共用的，留著的話在新 repo 按 ⌘↩ 就拿它去提交（第二輪 CL-3）
+  // 換了 repo 才回來的 commit：新 repo 的 note、清單、選取都不動；送出的那份草稿照樣
+  // 清掉——它已經進了原本的 repo，而 textarea 是兩個 repo 共用的，留著的話在新 repo 按 ⌘↩ 就拿它去提交
   it("test_changes_commitLandingAfterARepoSwitch_leavesTheNewRepoAlone", async () => {
     setStatus(SOME);
     const op = deferred<{ oid: string }>();
@@ -440,7 +440,7 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
     expect(useRepoStore.getState().commitLoading).toBe(false);
   });
 
-  // 換了 repo 之後打的字是新的草稿：原本那個 repo 的 commit 晚到也不清它（只清送出的那份；第二輪 CL-3 的另一面）
+  // 換了 repo 之後打的字是新的草稿：原本那個 repo 的 commit 晚到也不清它（只清送出的那份）
   it("test_changes_commitLandingAfterARepoSwitch_keepsWhatWasTypedSince", async () => {
     setStatus(SOME);
     const op = deferred<{ oid: string }>();
@@ -461,7 +461,7 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
 
   // 換 repo 後才落地的 commit：清草稿（promise 續體裡的 useState）跟解除忙碌（zustand）不能分兩次畫。瀏覽器在事件以外
   // window.event 是 undefined，React 給前者 DefaultLane（下一個 task 才畫）、後者 SyncLane（microtask 內就畫），中間那幀
-  // Commit 可按、textarea 還是已提交的訊息，⌘↩ 就把它 commit 進新 repo（第三輪 CL3-1）。jsdom 的 window.event 停在
+  // Commit 可按、textarea 還是已提交的訊息，⌘↩ 就把它 commit 進新 repo。jsdom 的 window.event 停在
   // 最後一個事件、act 會把兩次併成一次，所以這條照瀏覽器：window.event 設成 undefined、在 act 外落地、只跑 microtask、
   // 送原生 keydown
   it("test_changes_commitLandingAfterARepoSwitch_neverOffersTheSentMessageToTheNewRepo", async () => {
@@ -528,7 +528,7 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
 
   // commit 落地後、重讀還在飛時換了 repo：重讀回來不叫 onCommitSuccess——App 的 graph 重載讀的是當下的 repo，會拿這次
   // commit 去重載新 repo 的路線圖、重選它的 HEAD（落地前就換的那條在上面）。同一個守門也管
-  // note：照 App 的順序（store 換 id → 這格以新 id 重畫），新 repo 不亮另一個 repo 的「Committed …」（第三輪 CL3-2）
+  // note：照 App 的順序（store 換 id → 這格以新 id 重畫），新 repo 不亮另一個 repo 的「Committed …」
   it("test_changes_repoSwitchDuringTheCommitsReread_doesNotCallBack", async () => {
     setStatus(SOME);
     mocked.commit.mockResolvedValue({ oid: "0123456789abcdef0123456789abcdef01234567" });

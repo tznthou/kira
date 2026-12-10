@@ -182,9 +182,9 @@ export function StagingArea({ repoId, onCommitSuccess }: StagingAreaProps) {
         return;
       }
       // commit 存進去了。草稿只清送出的那份：等待期間新打的字留著（textarea 在 commit 進行中照基準不停用）。換了 repo
-      // 也照清——textarea 是兩個 repo 共用的，已經提交的訊息留著，在新 repo 按 ⌘↩ 就拿它去提交（第二輪 CL-3）。
+      // 也照清——textarea 是兩個 repo 共用的，已經提交的訊息留著，在新 repo 按 ⌘↩ 就拿它去提交。
       // flushSync：這裡不在事件裡，React 給這個更新 DefaultLane（下一個 task 才畫），而下面 finally 解除忙碌走 zustand 的
-      // SyncLane（microtask 內就畫）——不先畫掉草稿，中間那幀 Commit 可按、textarea 還是已提交的訊息（第三輪 CL3-1）
+      // SyncLane（microtask 內就畫）——不先畫掉草稿，中間那幀 Commit 可按、textarea 還是已提交的訊息
       flushSync(() => setMessage((m) => (m === sent ? "" : m)));
       // 換了 repo 才回來：新 repo 的畫面（note、清單、選取）不該被另一個 repo 的 commit 改寫
       if (useRepoStore.getState().repoId !== myRepo) return;

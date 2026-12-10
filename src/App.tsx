@@ -408,7 +408,7 @@ function App() {
   // modal state 丟失 + 對齊 T13b panel mode Clone button 的後續 wire-up。
   //
   // onOpened wraps applyOpenResult to also flip cloneModalOpen=false. Without
-  // this the modal stays open after success (Codex review finding #1): stuck in
+  // this the modal stays open after success: stuck in
   // `opening` with Close disabled, no escape path. Closing it is also what
   // resets useCloneFlow (its open=false effect), since the instance survives
   // the landing → panel switch.

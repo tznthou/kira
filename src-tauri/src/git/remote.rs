@@ -610,7 +610,7 @@ where
 
     let local_ref_name = format!("refs/heads/{branch}");
 
-    // Codex finding 1+2：先 checkout_tree(safe) 再 advance ref。
+    // 先 checkout_tree(safe) 再 advance ref。
     // - safe mode 會 reject untracked overwrite（避免靜默覆蓋使用者未提交的同名檔案）
     // - 若 checkout 失敗，ref 還沒動，repo 保持 transactional consistency
     let target_commit = repo.find_commit(remote_oid).map_err(classify)?;
@@ -1198,7 +1198,7 @@ mod tests {
 
     #[test]
     fn test_pull_untracked_collision_with_remote_new_file_aborts_without_advancing_ref() {
-        // Codex finding 1 regression：local 有 untracked b.txt（未提交本地內容），
+        // local 有 untracked b.txt（未提交本地內容），
         // remote 有同名 b.txt 在新 commit 中。pull 的 fast-forward 應該被 safe() checkout 阻擋，
         // 不能靜默覆蓋本地未提交內容；ref 也不能 advance。
         let (_d1, local1) = init_test_repo_with_config();
@@ -1444,7 +1444,7 @@ mod tests {
 
     #[test]
     fn test_ahead_behind_config_exists_but_ref_pruned_returns_degraded_state() {
-        // Codex finding 1 regression：fork workflow 下 user 可能 prune 過 remote-tracking
+        // fork workflow 下 user 可能 prune 過 remote-tracking
         // ref（git fetch --prune）但保留 branch.{x}.remote/.merge config。此時 has_upstream
         // 必須回 true（避免 push set_upstream=true 覆蓋 config），ahead/behind 0 (degraded)。
         let (_dir, repo) = init_test_repo_with_config();

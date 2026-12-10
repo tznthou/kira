@@ -525,7 +525,7 @@ describe("fidelity states: the diff follows the state", () => {
 
   it("test_fidelityStates_diffError_failsTheDiffOnceOnTheLedger", () => {
     const d = fixtureFor(null, ["diff-error"]);
-    // getDiff 只印錯誤碼（安全檢查 M01）：帳上寫它印的那一行，入口精確比對
+    // getDiff 只印錯誤碼：帳上寫它印的那一行，入口精確比對
     expect(d.failures).toEqual([
       {
         cmd: "git_get_diff",

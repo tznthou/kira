@@ -838,7 +838,7 @@ fn validate_clone_url(url: &str) -> Result<String> {
 ///
 /// Returns the canonical PathBuf so the engine receives a stable identity.
 ///
-/// Review finding H1: removed prior `canonicalize().unwrap_or(raw)` fallback —
+/// Removed prior `canonicalize().unwrap_or(raw)` fallback —
 /// `register_picked_dest` always returns `InvalidPath` when canonicalize
 /// fails (clone_dest.rs:35), so the lock never contains a non-canonical
 /// raw path; the fallback was misleading dead code that could never match.
@@ -956,7 +956,7 @@ fn clone_done_err_from(err: &KiraError) -> CloneDoneErr {
 }
 
 /// RAII guard ensuring `CloneRegistry::remove` + `release_dest` run even if
-/// `run_clone_background` panics mid-clone (review finding M2: prior code had
+/// `run_clone_background` panics mid-clone (prior code had
 /// the settle calls at the function tail, so a panic — Mutex poison from a
 /// downstream `.unwrap()`, etc. — left the dest permanently reserved in
 /// `active_dests` and the frontend stuck in an in-progress state with no

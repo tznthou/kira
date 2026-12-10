@@ -69,7 +69,7 @@ export interface ExpectedFailure {
   error: { code: string; message: string; reset_at?: number | null };
   times: number;
   /** app 在這條錯誤路徑不把錯誤物件交給 console.error 時，它印的那一行（入口拿來精確比對）。
-   *  getDiff / getPRs / getPRDiff 只印錯誤碼：IPC 錯誤物件不進 console（5 月安全檢查 M01） */
+   *  getDiff / getPRs / getPRDiff 只印錯誤碼：IPC 錯誤物件不進 console */
   log?: string;
   /** app 在這條路什麼都不記（PR 太大是這個 PR 的事實，不是失敗）：帳本要它丟了、但沒被記 */
   silent?: boolean;
