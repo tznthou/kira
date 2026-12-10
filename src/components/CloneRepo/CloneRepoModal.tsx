@@ -242,7 +242,7 @@ export function CloneRepoModal({ open, onClose, onOpened }: CloneRepoModalProps)
               >
                 {progressPct !== null ? (
                   <div
-                    className="h-full bg-accent transition-[width] duration-150"
+                    className="h-full bg-accent transition-[width] duration-150 ease-out"
                     style={{ width: `${progressPct * 100}%` }}
                   />
                 ) : (
