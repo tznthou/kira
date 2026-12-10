@@ -34,7 +34,7 @@ Kira flips the priority: **looking comes first.** Reading log, following a branc
 
 ## Where it is right now
 
-Status: **pre-MVP**. The Rust git core is in place; the UI is being built.
+Status: **pre-release**. Everything in the table below works; there just hasn't been a first release yet. What's left is the last stretch of the v8 design port (the dialogs, Clone, the home screen) and a full hands-on check before release.
 
 | Area | State |
 |------|------|
@@ -52,7 +52,7 @@ Status: **pre-MVP**. The Rust git core is in place; the UI is being built.
 | Auto-refresh (file watcher detects external git changes) | ✅ |
 | Safety rails (unstaged cap / dirty-check / enrichment throttle / route-map budgets for crossings and subject length) | ✅ |
 | Visual polish (shared UI components + graph redesign + light / dark dual-theme parity) | ✅ |
-| v8 design port (shell and route map done; sidebar / right pane / diff and the dialogs next) | 🚧 |
+| v8 design port (shell, route map, sidebar / right pane / diff done; the dialogs, Clone and the home screen next) | 🚧 |
 
 Task breakdown: [`docs/PLAN.md`](docs/PLAN.md). IPC schema: [`docs/SPEC.md`](docs/SPEC.md). User stories: [`docs/PRD.md`](docs/PRD.md).
 

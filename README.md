@@ -34,7 +34,7 @@ Kira 反過來想：**先把「好看、好讀」做到位，再談功能。** �
 
 ## 現況
 
-開發階段：**Pre-MVP**，後端 git core 已就位，前端 UI 進行中。
+開發階段：**發版前**，下表的功能都已經可以用，只是還沒發第一版。剩下的是 v8 設計移植的最後一段（對話框、Clone、首頁）與發版前的整體驗證。
 
 | 模組 | 狀態 |
 |------|------|
@@ -52,7 +52,7 @@ Kira 反過來想：**先把「好看、好讀」做到位，再談功能。** �
 | 自動重刷（file watcher 偵測外部 git 變更） | ✅ |
 | 安全護欄（unstaged cap / dirty-check / enrichment throttle / 路線圖的交叉與訊息長度上限） | ✅ |
 | 視覺打磨（共用 UI 元件 + Graph 重繪 + light / dark 雙 theme 校準） | ✅ |
-| v8 設計移植（殼層、路線圖完成；側欄 / 右欄 / diff、對話框接著做） | 🚧 |
+| v8 設計移植（殼層、路線圖、側欄 / 右欄 / diff 完成；對話框、Clone、首頁接著做） | 🚧 |
 
 詳細任務拆分見 [`docs/PLAN.md`](docs/PLAN.md)，IPC 規格見 [`docs/SPEC.md`](docs/SPEC.md)，使用者故事見 [`docs/PRD.md`](docs/PRD.md)。
 

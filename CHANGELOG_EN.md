@@ -6,7 +6,12 @@ This file tracks notable changes to the README. Format inspired by [Keep a Chang
 
 Before the source was opened, development happened in a private repository, `kira-app`. "kira-app PR #N" and the commit hashes in those entries point there; pull requests in this repository start again at #1.
 
-## [2026-12-10] — A second close during a local write hides the window until the write ends, and Pull and Push turn off when the branch changes outside Kira
+## [2026-12-10] — Status now pre-release, v8 port progress updated; a second close during a local write hides the window until the write ends, and Pull and Push turn off when the branch changes outside Kira
+
+### Changed
+
+- Where it is right now: the status goes from "pre-MVP. The Rust git core is in place; the UI is being built" to "pre-release". Everything in the table is done and works; there just hasn't been a first release, so the old wording no longer fit. The line now names what's left: the last stretch of the v8 design port (the dialogs, Clone, the home screen) and a full hands-on check before release
+- Modules table, "v8 design port": the sidebar, right pane and diff are ported, so they move from "next" to "done"; Clone and the home screen join the dialogs under "next"
 
 ### Technical notes (not in the README; kept here for the record)
 
