@@ -105,7 +105,7 @@ run "the budget is full at 40" "$REFS" 's/used \+ label\.length > REF_BUDGET/use
 run "names cut after 33 characters" "$REFS" 's/export const REF_CAP = 32;/export const REF_CAP = 33;/'
 run "a HEAD pill on an attached HEAD too" "$REFS" 's/head\.branch === null && head\.oid === oid/head.oid === oid/'
 run "a new branch's roundel lodges" "$REFS" 's/    if \(r\.kind === "head"\) return \{ color: routes\.accent, letter: routes\.head\.letter \?\? "\?", hollow, lodge: false \};\n//'
-run "a new branch's own origin lodges (Q7)" "$REFS" 's/\.\.\.\(owner \? \{ \.\.\.roundel\(owner\), hollow: true \} : roundel\(r\)\)/...roundel(r)/'
+run "a new branch's own origin lodges" "$REFS" 's/\.\.\.\(owner \? \{ \.\.\.roundel\(owner\), hollow: true \} : roundel\(r\)\)/...roundel(r)/'
 
 # ---- 等價變異（必須存活）----
 # dx 是 20 的倍數；dy 是 34 的倍數，或視窗外 merge 的「SVG 底 − 站心」= 34k + 13 / 34k − 5（奇數）→ dx 與 dy 永不相等

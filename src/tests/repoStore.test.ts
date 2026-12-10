@@ -187,7 +187,7 @@ describe("repoStore.refreshRepoInfo", () => {
   });
 });
 
-// 分支清單讀不到（Phase 5 Q-B，比照 Q-S）：背景重讀失敗留著舊清單、不顯示；使用者操作後的重讀、或還沒有
+// 分支清單讀不到（Phase 5，比照 working tree 讀不到的做法）：背景重讀失敗留著舊清單、不顯示；使用者操作後的重讀、或還沒有
 // 清單時失敗 → 清掉、branchesError（側欄畫一行錯誤 + Retry）
 describe("repoStore.refreshBranches: a list that cannot be read", () => {
   const MAIN: ListBranchesResult = {
@@ -257,7 +257,7 @@ describe("repoStore.refreshBranches: a list that cannot be read", () => {
   });
 });
 
-// working tree 讀不到（Phase 5 5c step 4，Codex #1 + Q-S）：背景重讀失敗留著舊清單、不顯示；使用者操作後的重讀、或還
+// working tree 讀不到（Phase 5 5c step 4）：背景重讀失敗留著舊清單、不顯示；使用者操作後的重讀、或還
 // 沒有清單時失敗 → 清掉、statusError（Changes 畫一行錯誤 + Retry）。請求序號：只有最新一次讀的結果（成功或失敗）會寫入
 describe("repoStore.refreshStatus: a status that cannot be read", () => {
   const DIRTY: WorkingTreeStatus = {
@@ -353,7 +353,7 @@ describe("repoStore.refreshStatus: a status that cannot be read", () => {
     expect(useRepoStore.getState().workingTreeStatus).toEqual(CLEAN_STATUS);
   });
 
-  // 先發的失敗在後發的成功之後才回來：清單是新的，不說讀不到（Codex #1：舊回覆推翻 Retry）
+  // 先發的失敗在後發的成功之後才回來：清單是新的，不說讀不到（舊回覆推翻 Retry）
   it("test_refreshStatus_anOlderFailureLandingAfterANewerSuccess_isIgnored", async () => {
     useRepoStore.setState({ repoId: REPO_A, statusError: true });
     const first = deferred<WorkingTreeStatus>();

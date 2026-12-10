@@ -102,7 +102,7 @@ const REFERENCE: Array<[label: string, on: string | null, states: string[], rows
   ],
   ["young", null, ["young"], ["L main solid:M:trunk"]],
   ["empty", null, ["empty"], []],
-  // graph 還沒回來：名字已讀到，圓標等路線圖（Q-L）
+  // graph 還沒回來：名字已讀到，圓標等路線圖
   ["loading", null, ["loading"], DEFAULT.map((r) => r.replace(/ \S+$/, " -"))],
   // 視窗外的分支被 checkout：拿 HEAD 的字母 T 與偏好色（決策 D），feat/t15g-graph-density 讓出 T 變 G
   [

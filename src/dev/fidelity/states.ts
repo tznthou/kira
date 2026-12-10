@@ -40,7 +40,7 @@ export interface FixtureData {
   /** 永不回應的指令：loading = graph 還沒回來、其餘已回來；opening = 剛開，什麼都還沒回來 */
   pending: string[];
   /** 預期的 IPC 錯誤：假後端讓這個指令回錯 times 次（後端的錯誤形狀）。走真實錯誤路徑的狀態會
-   *  console.error，入口拿這本帳對：對得上的不算錯，帳外的、沒用完的照樣 FAIL（Phase 5 5a step 10，Codex #4） */
+   *  console.error，入口拿這本帳對：對得上的不算錯，帳外的、沒用完的照樣 FAIL（Phase 5 5a step 10） */
   failures: ExpectedFailure[];
   /** 各 commit 的 diff（短 oid → 檔）；沒有的依列序輪流借 diffRotation 的（同基準 renderDiff） */
   diffs: Record<string, DiffFile[]>;
@@ -235,7 +235,7 @@ function apply(d: FixtureData, state: string): void {
     case "pruned":
       return pruned(d);
     case "branches-error":
-      // 開 repo 時讀不到分支清單（Q-B）
+      // 開 repo 時讀不到分支清單
       d.failures.push({ cmd: "git_list_branches", error: GIT_ERROR, times: 1 });
       return;
     // ---- diff 區的狀態（Phase 5 5b，基準 0b P5 的 applyState） ----
@@ -298,7 +298,7 @@ function apply(d: FixtureData, state: string): void {
       };
       return;
     case "changes-error":
-      // 開 repo 時讀不到 working tree（Q-S）：app 把錯誤物件交給 console.error
+      // 開 repo 時讀不到 working tree：app 把錯誤物件交給 console.error
       d.failures.push({ cmd: "git_get_status", error: GIT_ERROR, times: 1 });
       return;
     case "prs-loading":
@@ -308,7 +308,7 @@ function apply(d: FixtureData, state: string): void {
       d.prs = [];
       return;
     case "prs-rate":
-      // 重置時刻 14:32（NOW 14:31 之後，Q-R）：右欄寫「Try again after 14:32.」，台北時區才對得上基準
+      // 重置時刻 14:32（NOW 14:31 之後）：右欄寫「Try again after 14:32.」，台北時區才對得上基準
       d.failures.push({
         cmd: "github_get_prs",
         error: { code: "RATE_LIMITED", message: "GitHub API rate limit exceeded", reset_at: fx.unix("2026/10/03 14:32") },

@@ -128,7 +128,7 @@ describe("App: the right pane's tabs", () => {
     expect([changes.getAttribute("aria-selected"), prs.getAttribute("aria-selected")]).toEqual(["true", "false"]);
     // roving tabIndex：Tab 鍵進來落在選中的那個
     expect([changes.tabIndex, prs.tabIndex]).toEqual([0, -1]);
-    // 每個 tab 指著自己的 panel，panel 由 tab 命名、可以接焦點（Retry 之後焦點落在這裡，Q-F）
+    // 每個 tab 指著自己的 panel，panel 由 tab 命名、可以接焦點（Retry 之後焦點落在這裡）
     for (const [tab, id] of [[changes, "panel-changes"], [prs, "panel-prs"]] as const) {
       expect(tab.getAttribute("aria-controls")).toBe(id);
       const p = panel(container, id);

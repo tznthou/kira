@@ -53,7 +53,7 @@ describe("showCommand", () => {
     expect(showCommand(OID, 1, path)).toBeNull();
   });
 
-  // Q-T2：雙向控制字元照原樣顯示會讓指令讀成別的檔（scripts/setup + RLO + hs.exe 讀成 setupexe.sh），換成標記又不能
+  // 雙向控制字元照原樣顯示會讓指令讀成別的檔（scripts/setup + RLO + hs.exe 讀成 setupexe.sh），換成標記又不能
   // 貼：一樣不給指令。字元從碼位組，這個檔不放原始字元
   it.each([
     ["LRE", 0x202a],

@@ -191,7 +191,7 @@ describe("Changes pane: the reference's lists", () => {
     expect(note.compareDocumentPosition(container.querySelector("#unstaged")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  // 讀不到（Q-S）：清單藏起來、pane-empty 一行錯誤 + Retry
+  // 讀不到：清單藏起來、pane-empty 一行錯誤 + Retry
   it("test_changes_readError_paneEmptyHidesTheLists", () => {
     setStatus(null, { statusError: true });
     const { container } = renderPane();
@@ -495,7 +495,7 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
   });
 
   // commit 落地後、它的重讀回來前，清單還是 commit 之前那份（staged 還在）：忙碌得撐到重讀回來——否則等待期間新打的
-  // 訊息一按就再送一次，後端回 NOTHING_TO_COMMIT，站牌在剛成功的 commit 之後說 Commit failed.（第二輪 Codex #2 / Gemini G1）
+  // 訊息一按就再送一次，後端回 NOTHING_TO_COMMIT，站牌在剛成功的 commit 之後說 Commit failed.
   it("test_changes_commitLanded_staysBusyUntilItsRereadLands", async () => {
     setStatus(SOME);
     const op = deferred<{ oid: string }>();
@@ -527,7 +527,7 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
   });
 
   // commit 落地後、重讀還在飛時換了 repo：重讀回來不叫 onCommitSuccess——App 的 graph 重載讀的是當下的 repo，會拿這次
-  // commit 去重載新 repo 的路線圖、重選它的 HEAD（第二輪 Codex #1 / Gemini G3；落地前就換的那條在上面）。同一個守門也管
+  // commit 去重載新 repo 的路線圖、重選它的 HEAD（落地前就換的那條在上面）。同一個守門也管
   // note：照 App 的順序（store 換 id → 這格以新 id 重畫），新 repo 不亮另一個 repo 的「Committed …」（第三輪 CL3-2）
   it("test_changes_repoSwitchDuringTheCommitsReread_doesNotCallBack", async () => {
     setStatus(SOME);

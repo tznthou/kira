@@ -139,7 +139,7 @@ describe("PR pane: the list and its states", () => {
     expect(row(container, 39).querySelector(".via")).toBeNull();
   });
 
-  // graph 還沒回來（routes null）不畫 via（Q-L）
+  // graph 還沒回來（routes null）不畫 via
   it("test_prPane_noRoutesYet_drawsNoVia", async () => {
     const { container } = renderPane({ routes: null });
     await waitFor(() => expect(list(container).querySelectorAll(".pr").length).toBe(3));
@@ -232,7 +232,7 @@ describe("PR pane: the list and its states", () => {
   });
 });
 
-// ---- Retry 之後的焦點（Q-F）：清單 → 這一格；檔案 → 那筆 PR 的列 ----
+// ---- Retry 之後的焦點：清單 → 這一格；檔案 → 那筆 PR 的列 ----
 describe("PR pane: the focus after Retry", () => {
   it("test_prPane_listRetry_readsAgain_focusStaysInThePane", async () => {
     mocked.getPRs.mockRejectedValueOnce(GIT_ERROR);

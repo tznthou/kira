@@ -13,7 +13,7 @@ afterAll(() => {
 });
 
 // 期望值一律寫字面字串。RESET = 2026-10-03 14:32 +08:00（基準 prs-rate 的「Try again after 14:32.」）；
-// NOW = fixture 凍結的現在 14:31（Phase 5 Q-R）
+// NOW = fixture 凍結的現在 14:31（Phase 5）
 const RESET = 1_791_009_120;
 const NOW = Date.parse("2026-10-03T14:31:00+08:00");
 const unix = (iso: string) => Date.parse(iso) / 1000;

@@ -33,9 +33,9 @@ SHELL_STATES = ["error-push", "error-pull", "error-refresh", "error-open", "erro
 GRAPH_STATES = ["loading", "empty", "young", "new-branch", "head-beyond", "lodger", "long-refs"]
 PANEL_STATES = ["opening", "pruned", "conflict", "many-changes", "changes-error", "diff-empty", "diff-error", "diff-limits",
                 "diff-many", "error-checkout", "error-commit",
-                # Phase 5 第 0 步（5a，子超 2026-10-11 Safari 認可）：分支清單讀不到（Q-B）
+                # Phase 5 第 0 步（5a，子超 2026-10-11 Safari 認可）：分支清單讀不到
                 "branches-error",
-                # Phase 5 第 0 步追加（5b，子超 2026-10-11 Safari 認可）：雙向控制字元標出來（Q-T）
+                # Phase 5 第 0 步追加（5b，子超 2026-10-11 Safari 認可）：雙向控制字元標出來
                 "diff-bidi"]
 # PR 分頁的狀態開在分頁上才看得到（?tab=prs）；opening / signed-out / connecting / no-remote 是它們在 PR 分頁的樣子
 PR_TAB_STATES = ["prs-loading", "prs-empty", "prs-rate", "prs-error", "pr-diff-loading", "pr-diff-error", "pr-diff-empty",

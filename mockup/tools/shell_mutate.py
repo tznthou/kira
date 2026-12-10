@@ -124,7 +124,7 @@ MUTANTS = [
      ["diff-code-young"]),
     ("JS 關鍵字少了 await",
      '"as async await break case', '"as async break case', ["diff-code-young"]),
-    # Q-T：雙向控制字元標出來（escCode）
+    # 雙向控制字元標出來（escCode）
     # 5b 起 escCode 也標 LS / PS（\u2028\u2029）：原文要帶上，少了它們從那時起就對不上
     ("雙向字元照樣生效", r"/[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c\u2028\u2029]/g", r"/(?!)/g", ["diff-bidi"]),
     # showCommand 的正規式也有隔離字元：只改 escCode 的（帶 /g 的那個）
@@ -153,7 +153,7 @@ MUTANTS = [
      "|| !!busy || loading || unstagedCut;", "|| !!busy || loading;", ["panel-static"]),
     ("開 repo 時不說 upstream 未知",
      ': shell.unknown ? "Upstream status unknown — Refresh to retry" : null;', ": null;", ["panel-static"]),
-    # Phase 5 第 0 步（5a，2026-10-11）：Q-L 骨架圓點、Q-B 分支清單讀不到、?on= 在 state 之後
+    # Phase 5 第 0 步（5a，2026-10-11）：骨架圓點、分支清單讀不到、?on= 在 state 之後
     ("graph 還沒回來時側欄照畫圓標",
      "${walk.loading ? SK_ROUNDEL : roundel(", "${false ? SK_ROUNDEL : roundel(", ["panel-static"]),
     ("分支清單讀不到時照列舊清單",
@@ -195,7 +195,7 @@ MUTANTS = [
     ("esc 不把 CR 寫成字元參照",
      'replace(/[&<>"\\r]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", \'"\': "&quot;", "\\r": "&#13;" }[ch]))',
      'replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", \'"\': "&quot;" }[ch]))', ["diff-bidi"]),
-    # Phase 5 第 0 步（5c，子超 2026-10-12）：graph 回來前不畫 via（Q-L）、PR 展開的收合條、PR 太大（GitHub 406 / 1 MB）
+    # Phase 5 第 0 步（5c，子超 2026-10-12）：graph 回來前不畫 via、PR 展開的收合條、PR 太大（GitHub 406 / 1 MB）
     ("graph 還沒回來時 PR 列照畫 via",
      "line = walk.loading ? null : lineOf(pr.head);", "line = lineOf(pr.head);", ["pr-via-loading"]),
     ("graph 回來後 PR 列也不畫 via",

@@ -62,7 +62,7 @@ describe("DiffViewer", () => {
   });
   afterEach(() => cleanup());
 
-  // Retry 之後焦點停在這一區（Q-F）：它自己有名字、能拿焦點、不在 Tab 順序裡
+  // Retry 之後焦點停在這一區：它自己有名字、能拿焦點、不在 Tab 順序裡
   it("test_diffViewer_area_isANamedRegionThatTakesFocus", () => {
     view();
     const area = screen.getByRole("region", { name: "Diff" });
@@ -353,7 +353,7 @@ describe("DiffViewer", () => {
   });
 });
 
-// Retry（Q-F）：按了焦點移到 #diff，讀取中與讀完都在那；再讀不到、焦點還在 #diff → 新的 Retry；
+// Retry：按了焦點移到 #diff，讀取中與讀完都在那；再讀不到、焦點還在 #diff → 新的 Retry；
 // 讀取中使用者把焦點移走了就不動
 describe("DiffViewer: Retry", () => {
   const OID = "7".repeat(40);

@@ -28,7 +28,7 @@ const NEXT: Record<BranchOp, Record<string, string>> = {
   },
 };
 
-/** 分支操作失敗的文案：粗體結論 + 一句下一步。checkout / 刪除進站牌提示，建立留在對話框裡（Phase 5 Q-C） */
+/** 分支操作失敗的文案：粗體結論 + 一句下一步。checkout / 刪除進站牌提示，建立留在對話框裡（Phase 5） */
 export function branchOpNotice(op: BranchOp, err: unknown): Pick<NoticeInput, "title" | "detail"> {
   const code = (err as { code?: unknown } | null)?.code;
   const detail = typeof code === "string" ? NEXT[op][code] : undefined;

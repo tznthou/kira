@@ -31,13 +31,13 @@ interface RepoState {
   repoInfo: RepoInfo | null;
   // null = 還沒讀到（開 repo 時清空，Changes 畫骨架）——或，與 statusError 一起，讀不到
   workingTreeStatus: WorkingTreeStatus | null;
-  // status 讀不到（Phase 5 5c step 4，Codex #1 + Q-S）：開 repo、使用者操作後的重讀、Retry 失敗時 true，Changes
+  // status 讀不到（Phase 5 5c step 4）：開 repo、使用者操作後的重讀、Retry 失敗時 true，Changes
   // 區畫一行錯誤 + Retry、Commit 停用；watcher / focus 的背景重讀失敗不設，留著舊清單
   statusError: boolean;
   // refreshStatus 的請求序號（每次讀領一個）與「上一次寫進畫面的是哪一次」：
   // - 成功的結果比上一次寫入的新就採用。stage 後的重讀還沒回來，watcher 就再發了一次背景重讀（index 改了，
   //   400ms 後必然觸發）：第一次的清單仍是對的，丟掉的話第二次若失敗，留下的是 stage 之前的清單（側 agent 提醒）
-  // - 失敗的結果只有最新一次的算：更早發出的失敗不推翻還在飛的那次（Retry；Codex #1 舊回覆推翻 Retry）
+  // - 失敗的結果只有最新一次的算：更早發出的失敗不推翻還在飛的那次（Retry；舊回覆推翻 Retry）
   // 先發後到的舊清單照樣丟（序號比寫入的小）。換 repo 時 applyOpenResult 把兩個都 bump，舊請求作廢
   // （同一個路徑重開拿回同一個 repoId，只比 repoId 不夠）
   // - 使用者還在等的那次（statusUserPendingId）：被背景重讀超車了也算數——兩次都失敗時不能由背景的那次替它
@@ -75,7 +75,7 @@ interface RepoState {
   // with branchesError, "could not be read".
   branches: BranchInfo[] | null;
   detachedHeadOid: string | null;
-  // 分支清單讀不到（Phase 5 Q-B，比照 Q-S）：開 repo、使用者操作後的重讀、Retry 失敗時 true，側欄畫一行錯誤
+  // 分支清單讀不到（Phase 5，比照 status 讀不到）：開 repo、使用者操作後的重讀、Retry 失敗時 true，側欄畫一行錯誤
   // + Retry；watcher 的背景重讀失敗不設，留著舊清單
   branchesError: boolean;
   // Per-branch ahead/behind. Lazy: populated after listBranches returns by
@@ -98,7 +98,7 @@ interface RepoActions {
   setCommitLoading: (loading: boolean) => void;
   setRefreshing: (refreshing: boolean, source?: "user" | "background") => void;
   /** source：使用者發起（開 repo、stage / unstage / commit / 分支操作後、按 Refresh、Retry；預設）或 watcher /
-   *  focus 的背景重讀。失敗時只有使用者發起的、或還沒有清單的，才清掉清單、說讀不到（Q-S） */
+   *  focus 的背景重讀。失敗時只有使用者發起的、或還沒有清單的，才清掉清單、說讀不到 */
   refreshStatus: (opts?: { source?: "user" | "background" }) => Promise<void>;
   refreshAheadBehind: () => Promise<void>;
   /** false：讀取失敗（repoInfo 已 fail closed 成 null）；沒有 repo、讀完已換 repo 都算 true */
@@ -192,7 +192,7 @@ export const useRepoStore = create<RepoStore>((set, get) => ({
       // 失敗算數的條件：最新一次，或它就是使用者還在等的那次（被背景重讀超車也算）
       if (s.statusRequestId !== myRequestId && !(source === "user" && s.statusUserPendingId === myRequestId)) return;
       console.error("[kira] refreshStatus failed:", err);
-      // 背景重讀失敗：手上有清單就留著、不顯示錯誤（Q-S）；使用者的讀還在飛也先留著，由它自己的結果決定（成功就
+      // 背景重讀失敗：手上有清單就留著、不顯示錯誤；使用者的讀還在飛也先留著，由它自己的結果決定（成功就
       // 寫進來，失敗就清掉）。使用者操作後的重讀、或還沒有清單也沒有人在等（開 repo）：清掉，Changes 說讀不到——
       // stage 成功但重讀失敗時，舊清單會說你剛 stage 的檔還沒 stage。失敗不進站牌：Refresh 的 Promise.all 裡它
       // 自己吞掉（0b P5 §3.1）
@@ -269,7 +269,7 @@ export const useRepoStore = create<RepoStore>((set, get) => ({
         return;
       }
       console.error("[kira] refreshBranches failed:", err);
-      // 背景重讀失敗、手上有清單：留著，不顯示錯誤（Q-B，比照 Q-S；舊清單可能指向已刪的 ref，點了是
+      // 背景重讀失敗、手上有清單：留著，不顯示錯誤（比照 status 讀不到；舊清單可能指向已刪的 ref，點了是
       // checkout 失敗、進站牌提示）。使用者操作後的重讀、或還沒有清單：清掉，側欄說讀不到——
       // checkout 成功後讀不到時，舊清單的「目前分支」會跟站牌對不上
       if (source === "background" && get().branches !== null) return;

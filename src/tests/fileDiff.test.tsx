@@ -73,7 +73,7 @@ describe("FileDiff: the header", () => {
     expect(path?.textContent).toBe("README.md");
   });
 
-  // Q-T：檔名裡的雙向控制字元換成看得見的標記，不讓它反轉後面的字（"invoice.exe" 偽裝成 "invoice.txt"）
+  // 檔名裡的雙向控制字元換成看得見的標記，不讓它反轉後面的字（"invoice.exe" 偽裝成 "invoice.txt"）
   it("test_fileDiff_pathWithABidiControl_namesIt", () => {
     const path = draw(file({ path: `docs/invoice${RLO}txt.exe` })).querySelector(".dpath");
     expect(path?.querySelector(".bidi")?.getAttribute("title")).toBe("U+202E");
@@ -139,7 +139,7 @@ describe("FileDiff: what the file shows, in this order", () => {
     expect(cell?.querySelector("b")?.textContent).toBe("Too large to show.");
   });
 
-  // Q-T2 在元件層：路徑帶雙向控制字元（RLO 偽裝的檔名）也不給指令
+  // 在元件層：路徑帶雙向控制字元（RLO 偽裝的檔名）也不給指令
   it("test_fileDiff_omittedPathWithABidiControl_hasNoCommand", () => {
     const f = file({ path: `docs/invoice${RLO}txt.exe`, hunks: [], omitted: { reason: "File", lines: 5000, bytes: 200000 } });
     expect(draw(f).querySelector(".how")).toBeNull();
@@ -203,7 +203,7 @@ describe("FileDiff: hunks", () => {
     expect(head?.textContent).toBe('@@ -1,3 +1,3 @@ <img src=x onerror="alert(1)">');
   });
 
-  // Q-T 在元件層：行裡的雙向控制字元在 `.dl code` 裡標出來（路徑與 hunk 標頭另有測試）
+  // 在元件層：行裡的雙向控制字元在 `.dl code` 裡標出來（路徑與 hunk 標頭另有測試）
   it("test_fileDiff_lineWithABidiControl_namesItInTheCode", () => {
     const f = file({ hunks: [hunk({ lines: [line("+", `const a${RLO}b = 1;`, null, 1)] })] });
     const mark = draw(f).querySelector(".dl code .bidi");
@@ -211,7 +211,7 @@ describe("FileDiff: hunks", () => {
     expect(mark?.getAttribute("title")).toBe("U+202E");
   });
 
-  // git 的「\ No newline at end of file」（Q-N）：libgit2 送 origin = > <、內容開頭帶換行、行號沿用上一行（實測，
+  // git 的「\ No newline at end of file」：libgit2 送 origin = > <、內容開頭帶換行、行號沿用上一行（實測，
   // 後端 diff.rs 有測試釘它）。是上一行的註記：淡色一行，不帶行號與標記、不上色，文字照 git 的寫法。三種 origin
   // 各照 git 真正的序列（context 之後 `=`、刪除之後 `>`、新增之後 `<`），不是同一個擺法換字母
   const NOTE = "\n\\ No newline at end of file";

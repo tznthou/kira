@@ -9,7 +9,7 @@ const TABS: readonly { id: Tab; label: string }[] = [
 
 /**
  * 右欄的 tabs（Phase 5c step 3，照基準 `activate()`）：tablist + 兩個 tab（roving tabIndex：Tab 鍵進來落在選中的
- * 那個）+ 兩個 tabpanel（`tabindex=-1`：Retry 之後焦點落在這裡，Q-F；`focusBack` 也靠 tabpanel 找回 tab）。
+ * 那個）+ 兩個 tabpanel（`tabindex=-1`：Retry 之後焦點落在這裡；`focusBack` 也靠 tabpanel 找回 tab）。
  * ←→ 換 tab、焦點跟著走、到頭繞回（選了就換，同基準）；換進來的那格重播 `.enter`，第一次畫不算。
  * 兩格一直掛著、藏起來用 `hidden`：PR 面板不 unmount（§4，換 tab 不重抓 GitHub）
  */

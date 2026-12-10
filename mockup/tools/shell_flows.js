@@ -51,7 +51,7 @@
   const type = (s) => { const m = $("msg"); m.value = s; m.dispatchEvent(new Event("input", { bubbles: true })); };
   const files = (id) => [...document.querySelectorAll(`#${id} .file .fname`)].map((f) => f.title);
   const headRefs = (id) => refNames(document.getElementById(`r-${id}`));
-  // Phase 5 Q-H: a diff line's coloured tokens ("k:await t:string …"), the line found by part of its code
+  // Phase 5: a diff line's coloured tokens ("k:await t:string …"), the line found by part of its code
   const codeLine = (part) => [...$("diff").querySelectorAll(".dl code")].find((c) => c.textContent.includes(part));
   const tokens = (code) => (code ? [...code.querySelectorAll("span")].map((s) => `${s.className}:${s.textContent}`).join(" ") : null);
   const hunkHeads = () => [...$("diff").querySelectorAll(".hunk-head")].map(text);
@@ -426,7 +426,7 @@
     eq("via: the line each pull request runs on", [...document.querySelectorAll("#prs .via")].map((v) =>
       `${v.querySelector(".rd").textContent}:${v.lastChild.textContent}`).join(" | "), "J:fix/toolbar-jump | T:feat/t15g-graph-density");
   } else if (flow === "pr-via-loading") {
-    // ?state=loading&tab=prs: git_get_graph has not answered, so there is no map to read a line off (Phase 5 Q-L)
+    // ?state=loading&tab=prs: git_get_graph has not answered, so there is no map to read a line off (Phase 5)
     eq("the list is there", document.querySelectorAll("#prs .pr").length, 3);
     eq("no via before the map", document.querySelectorAll("#prs .via").length, 0);
   } else if (flow === "pr-diff-limits") {
@@ -452,7 +452,7 @@
     eq("Retry: the files", document.querySelectorAll(".pr.open .dfile").length, 2);
     ok("focus on the pull request whose files they are", focusIs(document.querySelector(".pr.open .pr-row")), act());
   } else if (flow === "branches-retry") {
-    // ?state=branches-error: opening the repo could not read the branch list (Phase 5 Q-B)
+    // ?state=branches-error: opening the repo could not read the branch list (Phase 5)
     eq("one line in the list", text($("branch-list")), "Couldn't read branches. Retry");
     eq("…the verdict as an alert", text($("branch-list").querySelector("[role=alert]")), "Couldn't read branches.");
     eq("no rows", document.querySelectorAll("#branch-list .branch").length, 0);
@@ -463,7 +463,7 @@
     ok("focus stays in the list, not lost with the button", focusIs($("branch-list")), act());
     eq("…which is named", $("branch-list").getAttribute("aria-label"), "Branches");
   } else if (flow === "branches-fail") {
-    // ?fail=branches: a Refresh you pressed cannot read the branch list (Phase 5 Q-B)
+    // ?fail=branches: a Refresh you pressed cannot read the branch list (Phase 5)
     $("refresh").click();
     run(2000);
     eq("no notice in the sign", noticeOn(), false);
@@ -532,7 +532,7 @@
     ok("the file's header sits 12px under the top of the diff", top !== null && Math.abs(top - 12) < 1, top);
     ok("…so the diff is scrolled", d.scrollTop > 0, d.scrollTop);
   } else if (flow === "diff-code") {
-    // Phase 5 B2 / Q-H: a hunk header names the line above it, as libgit2 does; keywords are the file's language's
+    // Phase 5 B2: a hunk header names the line above it, as libgit2 does; keywords are the file's language's
     run(300);
     eq("HEAD's hunk names the line above it (the fixture repository's)", hunkHeads().join(" | "),
       "@@ -13,5 +13,9 @@ export const HASH_COL_WIDTH = 60; | @@ -112,4 +112,9 @@ export function computeLayout(");
@@ -554,18 +554,18 @@
     eq("…the line inside it is code", tokens(codeLine("${commits.length} commits on main")), "");
     eq("…its last line", tokens(codeLine("`;")), "s:`;");
     eq("a file added in the same commit", tokens(codeLine("export function App(")), "k:export k:function t:App t:Props");
-    // a JSX text line holding an expression is not text (Q-H3), and every single quote starts a string, an apostrophe too
+    // a JSX text line holding an expression is not text, and every single quote starts a string, an apostrophe too
     // (third review, 2026-10-12): from the apostrophe to the end of the line it reads as a string (You before it is a
     // capitalised name, so a type). On the rule before it the apostrophe kept the line's code colours, and a legal
     // string's opening quote in the same place let a call after it read as a comment
     eq("an apostrophe in JSX text holding an expression", tokens(codeLine("<p>You're in")), "t:You s:'re in {branch} with {commits.length} new commits</p>");
     $("r-5e0d9a3").click();
     run(300);
-    // the last line has code in it: a line of text alone would read as text in JavaScript too (Q-H3)
+    // the last line has code in it: a line of text alone would read as text in JavaScript too
     eq("the README is not coloured", [...$("diff").querySelectorAll(".dl code")].map((c) => c.children.length).join(), "0,0,0,0");
     eq("…and reads as written", text($("diff").querySelectorAll(".dl code")[3]), "Run it with `npm run tauri dev` (needs Rust).");
   } else if (flow === "diff-bidi") {
-    // ?state=diff-bidi: bidirectional controls are named, not obeyed (Phase 5 Q-T)
+    // ?state=diff-bidi: bidirectional controls are named, not obeyed (Phase 5)
     run(300);
     const d = $("diff");
     eq("nothing is left to reorder the diff", /[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/.test(d.textContent), false);
@@ -746,7 +746,7 @@
     } else if (s === "diff-empty") {
       eq("no file changes", text($("diff")), "No file changes This commit changes no files.");
     } else if (s === "loading") {
-      // the graph is still out: the names are read, the roundels wait for the route map (Phase 5 Q-L)
+      // the graph is still out: the names are read, the roundels wait for the route map (Phase 5)
       const rows = document.querySelectorAll("#branch-list .branch").length;
       ok("branches listed", rows > 0, rows);
       eq("every row's roundel is a skeleton dot", document.querySelectorAll("#branch-list .branch .sk-rd").length, rows);

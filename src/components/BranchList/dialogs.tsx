@@ -186,7 +186,7 @@ export function DeleteConfirmDialog({
 
 export interface CreateDialogProps {
   busy: boolean;
-  /** 建立失敗的文案（Phase 5 Q-C）；每次失敗都是新的物件，同一句再出現也把焦點放回輸入框 */
+  /** 建立失敗的文案（Phase 5）；每次失敗都是新的物件，同一句再出現也把焦點放回輸入框 */
   error?: { title: string; detail?: string } | null;
   onConfirm: (name: string) => void;
   onCancel: () => void;
@@ -211,7 +211,7 @@ export function CreateBranchDialog({
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
-  // 建立失敗（Phase 5 Q-C）：焦點回輸入框好直接改名再試。建立進行中輸入框是停用的（焦點可能已經掉了），
+  // 建立失敗（Phase 5）：焦點回輸入框好直接改名再試。建立進行中輸入框是停用的（焦點可能已經掉了），
   // 所以等它重新啟用才給
   const focusAfterError = useRef(false);
   useEffect(() => {

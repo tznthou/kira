@@ -241,7 +241,7 @@ function changesReflects(d: FixtureData): boolean {
 }
 
 /** PR 分頁畫的是這一份資料：還沒回來是三列骨架、讀不到是 role=alert 的那格、沒有 remote / 未登入 / 沒有開著的 PR
- *  各是它的空狀態，其餘每筆一列；graph 回來了的話 head 停在有 ref 的站上的那幾筆有 via（Q-L） */
+ *  各是它的空狀態，其餘每筆一列；graph 回來了的話 head 停在有 ref 的站上的那幾筆有 via */
 function prsReflects(d: FixtureData): boolean {
   const list = document.getElementById("prs");
   const box = document.getElementById("prs-state");

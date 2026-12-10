@@ -38,10 +38,10 @@ const rowButton = (list: HTMLElement | null, name: string) =>
  * （P6 換）。忙碌時（refresh / commit / push / pull，含 watcher 的背景 refresh）列不變淡，aria-disabled +
  * title 說原因。detached HEAD 不畫虛擬列：站牌已經寫了。
  *
- * 分支操作失敗：checkout / 刪除關掉對話框、站牌提示、× 後焦點回那一列；建立失敗留在對話框裡（Q-C）。
+ * 分支操作失敗：checkout / 刪除關掉對話框、站牌提示、× 後焦點回那一列；建立失敗留在對話框裡。
  * 操作進行中對話框關不掉（Escape、點遮罩；Cancel 本來就停用），結果一定有地方說。
- * await 之後 repo 或對話框換了，晚到的結果不碰新的畫面（Codex #5）。
- * 清單讀不到（Q-B）：一行錯誤 + Retry；Retry 後焦點留在清單上，再失敗交給新的 Retry（Q-F）
+ * await 之後 repo 或對話框換了，晚到的結果不碰新的畫面。
+ * 清單讀不到：一行錯誤 + Retry；Retry 後焦點留在清單上，再失敗交給新的 Retry
  */
 export function BranchList({ routes, head }: { routes: RouteMap | null; head: HeadInfo | null }) {
   const repoId = useRepoStore((s) => s.repoId);
@@ -115,7 +115,7 @@ export function BranchList({ routes, head }: { routes: RouteMap | null; head: He
     void refreshBranchStats(missing.slice(0, 20));
   }, [local, branchStats, refreshBranchStats]);
 
-  // Retry 之後（Q-F）：再失敗、焦點還在清單上 → 新的 Retry；讀取中使用者把焦點移走了就不動
+  // Retry 之後：再失敗、焦點還在清單上 → 新的 Retry；讀取中使用者把焦點移走了就不動
   useEffect(() => {
     if (retried === 0) return;
     if (useRepoStore.getState().branchesError && document.activeElement === listRef.current) {
@@ -156,7 +156,7 @@ export function BranchList({ routes, head }: { routes: RouteMap | null; head: He
       useNoticeStore.getState().show({
         ...text,
         // 只在同一個 repo 裡找；那一列不在了（分支在外面被刪、watcher 重讀拿掉它）就給清單本身（同 Retry
-        // 之後，Q-F）——提示關掉時 × 會重掛，焦點原地不動就是掉到 body
+        // 之後）——提示關掉時 × 會重掛，焦點原地不動就是掉到 body
         from: () =>
           useRepoStore.getState().repoId === myRepo ? (rowButton(listRef.current, branch) ?? listRef.current) : null,
       });
@@ -331,7 +331,7 @@ function YourCounts({ aheadBehind }: { aheadBehind: AheadBehindInfo | null }) {
   );
 }
 
-/** 其他本機分支：只有灰字，金箔留給你所在的線（0b Q4 (b)；基準 `others()`）。沒有 remote 就沒得比 */
+/** 其他本機分支：只有灰字，金箔留給你所在的線（基準 `others()`）。沒有 remote 就沒得比 */
 function OtherCounts({
   stats,
   branch,

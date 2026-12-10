@@ -26,7 +26,7 @@ export const REPO_PATH = `${HOME}/Documents/kira`;
 export const REPO_ID = "fixture-kira";
 
 /** 截圖時凍結的「現在」：PR 的 "2h ago" 等相對時間由它推算。14:31 = 基準自己的時鐘（新 commit 的時刻），
- *  `prs-rate` 的「Try again after 14:32」才在它之後（Phase 5 Q-R；原本 16:30，重置時刻變成已過） */
+ *  `prs-rate` 的「Try again after 14:32」才在它之後（Phase 5；原本 16:30，重置時刻變成已過） */
 export const NOW = Date.parse("2026-10-03T14:31:00+08:00");
 
 // mockup 的 tooltip 完整 oid 是「7 碼 id + 固定假尾碼」，照抄 tooltip 才會一樣
@@ -234,7 +234,7 @@ export const prs: PullRequestInfo[] = [
 export type RawHunk = { o: number; n: number; ctx: string; lines: string[] };
 
 /** 依 mockup 的 fileHTML 規則算行號：context 兩邊都 +1、`+` 只動新側、`-` 只動舊側。`\` 開頭的是 git 的
- *  「\ No newline at end of file」，照 libgit2 實際送的樣子（Phase 5 Q-N，實測）：origin 看上一行（`-` → `>`、
+ *  「\ No newline at end of file」，照 libgit2 實際送的樣子（Phase 5，實測）：origin 看上一行（`-` → `>`、
  *  `+` → `<`、context → `=`），內容開頭帶一個換行，行號沿用上一行，不算進行數 */
 export function file(path: string, status: DiffFile["status"], hunks: RawHunk[]): DiffFile {
   return {

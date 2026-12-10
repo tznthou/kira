@@ -10,10 +10,10 @@ export type Lang = "js" | "rs" | "json" | "css";
 export function langOf(path: string): Lang | null;
 
 /**
- * 一行程式碼 → HTML（給 innerHTML）：跳脫、雙向控制字元換成看得見的標記（Phase 5 Q-T）；lang 有值、
- * 這行不超過 2,000 字元才上色，JS / TS 的 JSX 文案照原樣（Q-H3）
+ * 一行程式碼 → HTML（給 innerHTML）：跳脫、雙向控制字元換成看得見的標記（Phase 5）；lang 有值、
+ * 這行不超過 2,000 字元才上色，JS / TS 的 JSX 文案照原樣
  */
 export function highlight(src: string, lang: Lang | null): string;
 
-/** 程式碼（hunk 標頭、檔頭的路徑）→ HTML（給 innerHTML）：跳脫、雙向控制字元換成看得見的標記（Q-T） */
+/** 程式碼（hunk 標頭、檔頭的路徑）→ HTML（給 innerHTML）：跳脫、雙向控制字元換成看得見的標記 */
 export function escCode(s: string): string;

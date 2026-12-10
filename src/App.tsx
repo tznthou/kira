@@ -240,7 +240,7 @@ function App() {
   // 已更新追蹤 ref → watcher 隨即觸發 refresh，在這裡清會把「Can't fast-forward」約 400ms 就清掉。
   // 使用者按 Refresh 時由按鈕自己清（handleRefreshClick）。
   //
-  // source：分支清單（Phase 5 Q-B）與 working tree（Q-S）讀不到時怎麼辦——使用者按的才清掉清單、說讀不到；
+  // source：分支清單（Phase 5）與 working tree 讀不到時怎麼辦——使用者按的才清掉清單、說讀不到；
   // watcher 的背景 refresh 留著舊清單（預設）。silent：失敗不提示（傳輸結束時補的那次：站牌可能是傳輸的失敗句）
   const handleRefresh = useCallback(async (opts?: { refreshPRs?: boolean; source?: "user" | "background"; silent?: boolean }) => {
     const repoIdNow = useRepoStore.getState().repoId;
@@ -335,7 +335,7 @@ function App() {
 
   // T9d：視窗 regains focus 時補刷 working tree status — 補上「外部編輯器改檔但沒跑
   // git 命令」的盲點（.git/ watcher 偵測不到純 working tree 編輯）。500ms throttle
-  // 防 alt-tab 連發；refreshStatus 自帶 repoId guard。背景重讀：讀不到就留著舊清單（Q-S）
+  // 防 alt-tab 連發；refreshStatus 自帶 repoId guard。背景重讀：讀不到就留著舊清單
   useEffect(() => {
     if (!repoId) return;
     let lastRefresh = 0;
@@ -489,7 +489,7 @@ function App() {
         />
       </section>
 
-      {/* 名字在裡面的 #diff 上：Retry 之後焦點停在那裡（Q-F） */}
+      {/* 名字在裡面的 #diff 上：Retry 之後焦點停在那裡 */}
       <section className="sheet diff-pane">
         <DiffViewer repoId={repoId} unborn={graphData?.head.oid === null && graphData.head.branch !== null} />
       </section>

@@ -121,7 +121,7 @@ const SK_PR: readonly [number, number][] = [
  * refresh 裡：開 repo、使用者按 Refresh（refreshToken）、登入成功（未登入 → 已登入；AUTH_FAILED 的 reset 是反方向，
  * 不重抓）才讀；watcher 不碰它（§4）。登出 → 區內回到 Connect GitHub（沒有 GitHub remote 的照舊）。
  * 展開一筆讀它的檔（全部，D11），用 diff 區的檔案元件與條；太大（GitHub 的 406 或 Kira 的 1 MB）是事實不是失敗：
- * 一條、沒有 Retry。Retry 之後焦點（Q-F）：清單 → 這一格（tabpanel）、檔案 → 那筆 PR 的列；再失敗且焦點還在 →
+ * 一條、沒有 Retry。Retry 之後焦點：清單 → 這一格（tabpanel）、檔案 → 那筆 PR 的列；再失敗且焦點還在 →
  * 新的 Retry；中途移走不動。分頁藏起來時不卸載（PaneTabs 用 hidden）
  */
 export function PRPanel({
@@ -131,7 +131,7 @@ export function PRPanel({
 }: {
   repoId: string;
   refreshToken?: number;
-  /** 路線圖：每筆 PR 的 via（head_sha 停的那站的 ref）從這裡讀；graph 還沒回來（null）不畫（Q-L） */
+  /** 路線圖：每筆 PR 的 via（head_sha 停的那站的 ref）從這裡讀；graph 還沒回來（null）不畫 */
   routes: RouteMap | null;
 }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -147,7 +147,7 @@ export function PRPanel({
   // 「只回錯一次」的失敗吃掉、第一次的結果又因不是最新被丟（D1 的 prs-rate 看到的是清單）。Retry 與登入另發
   const inflight = useRef<{ key: string; done: Promise<void> } | null>(null);
   const fetchSeq = useRef(0);
-  // Retry 之後的焦點（Q-F）：effect 讀當下的狀態，不綁進依賴
+  // Retry 之後的焦點：effect 讀當下的狀態，不綁進依賴
   const latest = useRef({ state, open, diff });
   latest.current = { state, open, diff };
   const [listRetried, setListRetried] = useState(0);
@@ -214,7 +214,7 @@ export function PRPanel({
       return;
     }
     requestId.current++;
-    // 展開的那筆的檔也作廢：登出後不留別人 repo 的 diff 在記憶體裡（Gemini G2-5；畫不出來，所以沒有紅測試）
+    // 展開的那筆的檔也作廢：登出後不留別人 repo 的 diff 在記憶體裡（畫不出來，所以沒有紅測試）
     diffRequestId.current++;
     setDiff({ kind: "loading" });
     setOpen(null);
@@ -338,7 +338,7 @@ export function PRPanel({
         {state.kind === "ok" &&
           state.prs.map((pr) => {
             const isOpen = open === pr.number;
-            // the line it runs on is read off the map, so none until git_get_graph answers (Phase 5 Q-L)
+            // the line it runs on is read off the map, so none until git_get_graph answers (Phase 5)
             const via = routes ? viaLook(routes, pr.head_sha) : null;
             return (
               <li key={pr.number} className={isOpen ? "pr open" : "pr"}>

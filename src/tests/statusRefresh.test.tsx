@@ -7,7 +7,7 @@ import { useNoticeStore } from "@/stores/noticeStore";
 import { useRecentReposStore } from "@/stores/recentReposStore";
 import type { WorkingTreeStatus } from "@/lib/tauri";
 
-// working tree 讀不到走到 App 的路（Phase 5 5c step 4，Codex #1 + Q-S）：watcher 與視窗 focus 是背景重讀（留著舊清單、
+// working tree 讀不到走到 App 的路（Phase 5 5c step 4）：watcher 與視窗 focus 是背景重讀（留著舊清單、
 // 不說讀不到），按 Refresh 是使用者操作（清掉、說讀不到，站牌不說 Refresh failed）；開回同一個 repo 時舊的讀晚到不寫入
 const h = vi.hoisted(() => ({
   externalChange: null as ((e: { payload: { repo_id: string } }) => void) | null,

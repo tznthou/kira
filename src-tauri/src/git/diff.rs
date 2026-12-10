@@ -122,7 +122,7 @@ const MAX_HUNK_CONTEXT_CHARS: usize = 80;
 /// hunk 標頭 `@@ … @@` 後面那段 → `Hunk.context`，git 與 PR 兩條路徑共用。那一行是 repo 的內容：
 /// 不合法的 UTF-8 換成 U+FFFD（libgit2 照原始位元組給；它截在 80 位元組內、不切開字，2026-10-11 實測），
 /// 控制字元（換行、跳脫序列）換成空白；去掉頭尾空白；最多 80 字元（GitHub 的 patch 不截）。
-/// 雙向控制字元（U+202E 等，不是控制字元類）照原樣送：前端跟 diff 的行一起標出來（Phase 5 Q-T）
+/// 雙向控制字元（U+202E 等，不是控制字元類）照原樣送：前端跟 diff 的行一起標出來（Phase 5）
 pub(crate) fn hunk_context(after: &[u8]) -> String {
     let text: String = String::from_utf8_lossy(after)
         .chars()
@@ -692,7 +692,7 @@ mod tests {
 
     #[test]
     fn test_get_diff_no_newline_note_is_its_own_line_after_the_line_it_belongs_to() {
-        // libgit2 的「\ No newline at end of file」是獨立一行（Phase 5 Q-N，前端照這個形狀畫成註記、fidelity 的
+        // libgit2 的「\ No newline at end of file」是獨立一行（Phase 5，前端照這個形狀畫成註記、fidelity 的
         // fixture 也照它）：origin 看缺換行的那一側（`-` 之後 `>`、`+` 之後 `<`、context 之後 `=`）、內容開頭帶
         // 換行（strip_eol 只剝尾端）、行號沿用上一行、不算進 hunk 的行數。只補檔尾換行的 commit 實跑（2026-10-11），
         // 釘在這裡：libgit2 升版改了形狀，這裡先紅，不用等截圖比對

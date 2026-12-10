@@ -232,7 +232,7 @@ describe("rowRefs on the reference states", () => {
   });
 
   it("test_rowRefs_publishedNewBranchWithoutItsOwnLine_itsOriginTakesTheBranchsLetterAndColour", () => {
-    // 4a 盲審的重現（Phase 4 計畫 §6 Q7，子超定 A）：剛開的分支還沒 commit 就 publish，它的 origin 也停在這站。
+    // 4a 盲審的重現（子超定）：剛開的分支還沒 commit 就 publish，它的 origin 也停在這站。
     // 自己的 remote 跟著分支畫（空心、同字同色），不是寄宿的灰圈——第一筆 commit 之後它本來就是這個樣子
     const graph = newBranchState();
     graph.branches.find((b) => b.name === "feat/v8-graph")!.upstream = "origin/feat/v8-graph";

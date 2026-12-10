@@ -245,7 +245,7 @@ describe("fidelity states: data transforms", () => {
     const rate = fixtureFor(null, ["prs-rate"]).failures[0];
     expect(rate.cmd).toBe("github_get_prs");
     expect(rate.error.code).toBe("RATE_LIMITED");
-    // 重置時刻 14:32 台北，在凍結的「現在」14:31 之後（Q-R）
+    // 重置時刻 14:32 台北，在凍結的「現在」14:31 之後
     expect(rate.error.reset_at).toBe(Math.floor(fx.NOW / 1000) + 60);
     expect(rate.log).toBe("[kira] getPRs failed: RATE_LIMITED");
     const err = fixtureFor(null, ["prs-error"]).failures[0];
@@ -268,7 +268,7 @@ describe("fidelity states: data transforms", () => {
     expect(shared().prDiffs[38].length).toBeGreaterThan(1);
   });
 
-  // 開 repo 時讀不到分支清單（Q-B）：假後端回後端形狀的 GIT_ERROR 一次，記在帳上
+  // 開 repo 時讀不到分支清單：假後端回後端形狀的 GIT_ERROR 一次，記在帳上
   it("test_fidelityStates_branchesError_failsTheListOnceOnTheLedger", () => {
     const d = fixtureFor(null, ["branches-error"]);
     expect(d.failures).toEqual([
@@ -478,7 +478,7 @@ describe("fidelity states: the diff follows the state", () => {
     expect(paths(d, "c9e41f2")).toEqual(["src-tauri/Cargo.lock", ...paths(fixtureFor(null, []), "c9e41f2")]);
   });
 
-  // 只補檔尾換行的檔：libgit2 對它實際給的 hunk（Q-N，throwaway repo 實測）
+  // 只補檔尾換行的檔：libgit2 對它實際給的 hunk（throwaway repo 實測）
   it("test_fidelityStates_diffLimits_newlineOnlyFileIsLibgit2sHunk", () => {
     const cap = diffOf(fixtureFor(null, ["diff-limits"]), fx.full("63421cf")).files[6];
     const [hunk] = cap.hunks;

@@ -35,7 +35,7 @@ export function Roundel({
   );
 }
 
-/** 路線圖還沒回來時圓標的位置（Phase 5 Q-L，基準 `SK_ROUNDEL`）：骨架圓點，同 `.rd` 尺寸 */
+/** 路線圖還沒回來時圓標的位置（Phase 5，基準 `SK_ROUNDEL`）：骨架圓點，同 `.rd` 尺寸 */
 export function RoundelSkeleton() {
   return (
     <span className="sk sk-rd" aria-hidden="true">
