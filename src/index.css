@@ -12,34 +12,25 @@
   --color-app-bg: var(--ground);
   --color-app-fg: var(--ink);
 
-  --color-surface-deep: var(--code-bg);
   --color-surface-1: var(--sheet);
   --color-surface-2: var(--hover);
   --color-surface-3: var(--btn-hover-bg);
 
   --color-border: var(--hairline);
-  --color-border-strong: var(--control);
 
   --color-text-primary: var(--ink);
   --color-text-secondary: var(--ink-2);
   --color-text-tertiary: var(--ink-3);
   --color-text-muted: var(--ink-3);
-  --color-text-faint: var(--ink-3);
 
   --color-accent: var(--line);
   --color-accent-hover: var(--line-ink);
   --color-accent-fg: var(--rd-fg);
   --color-link: var(--line-ink);
-  --color-accent-info: var(--info);
 
   --color-danger-fg: var(--danger);
   --color-danger-bg: var(--danger-bg);
   --color-warning-fg: var(--warning);
-  --color-warning-bg: var(--warning-bg);
-  --color-success-fg: var(--success);
-  --color-success-bg: var(--success-bg);
-  --color-info-fg: var(--info);
-  --color-info-bg: color-mix(in oklab, var(--info) 15%, var(--sheet));
 }
 
 /* v8 只在 body 擋回彈；還沒移植的舊捲動區過渡期仍靠 root（v8 之前的修法）。底色交給 v8 的 body */

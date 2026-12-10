@@ -30,13 +30,12 @@ L = lambda n: f"var(--{n})"  # noqa: E731
 EXPECTED = {
     "app-bg": L("ground"), "app-fg": L("ink"),
     "text-primary": L("ink"), "text-secondary": L("ink-2"),
-    "text-tertiary": L("ink-3"), "text-muted": L("ink-3"), "text-faint": L("ink-3"),
-    "surface-deep": L("code-bg"), "surface-1": L("sheet"), "surface-2": L("hover"), "surface-3": L("btn-hover-bg"),
-    "border": L("hairline"), "border-strong": L("control"),
-    "accent": L("line"), "accent-hover": L("line-ink"), "accent-fg": L("rd-fg"), "link": L("line-ink"), "accent-info": L("info"),
-    "danger-fg": L("danger"), "warning-fg": L("warning"), "success-fg": L("success"),
-    "danger-bg": L("danger-bg"), "warning-bg": L("warning-bg"), "success-bg": L("success-bg"),
-    "info-fg": L("info"), "info-bg": "color-mix(in oklab, var(--info) 15%, var(--sheet))",
+    "text-tertiary": L("ink-3"), "text-muted": L("ink-3"),
+    "surface-1": L("sheet"), "surface-2": L("hover"), "surface-3": L("btn-hover-bg"),
+    "border": L("hairline"),
+    "accent": L("line"), "accent-hover": L("line-ink"), "accent-fg": L("rd-fg"), "link": L("line-ink"),
+    "danger-fg": L("danger"), "warning-fg": L("warning"),
+    "danger-bg": L("danger-bg"),
     # syntax-* 9 個：Phase 5 5b 換成 v8 上色器時隨 highlight.css 刪
     # graph 的 9 個與 lane-1..5：Phase 4 換成 v8 路線圖時隨舊 graph 刪
 }
