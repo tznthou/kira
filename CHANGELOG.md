@@ -6,6 +6,13 @@
 
 開源之前的開發在私有 repo `kira-app` 進行：條目裡的「kira-app PR #N」與 commit hash 指的是那邊，公開 repo 的 PR 從 #1 重新編號。
 
+## [2026-12-10] — 傳輸正在寫本機時再關一次改成藏起視窗等寫完，在外面換了分支時停用 Pull / Push
+
+### 技術細節（不進 README，留 CHANGELOG 記錄）
+
+- 等待提示亮著時再關一次，那一刻要是有傳輸正在寫本機（pull 的 checkout 與移動分支、push 寫 upstream 設定），這次關閉改成擋下、先把視窗藏起來，等最後一個寫入結束程式才結束；沒有東西在寫時照舊直接結束。以前這次關閉會放行，程式在結束流程裡等寫完，視窗要到那之後才收掉，於是凍在畫面上沒有反應、直到寫完（可能好幾秒），容易讓人強制結束、留下寫到一半的 checkout。⌘Q 與從 Dock 結束擋不下來，照舊在結束前等寫完，這段期間視窗沒有反應
+- 站牌上的分支跟 Push 要用的分支對不上時，Pull 與 Push 都停用，title 寫「Branch changed outside Kira — Refresh to update」。有 push 或 pull 在跑時（不管哪個 repo），背景 refresh 會略過，只有 watcher 的事件照樣重讀 repo 資訊，這時在終端機 git switch，工具列的 Push 知道新分支，站牌（分支名讀自 graph）還寫舊的：以前站牌寫 main、Push 照樣能按，按下去推的卻是 feature，也不設 upstream，領先與落後的計數也還是 main 的。使用者自己按的 Refresh 不受傳輸影響、會重讀 graph，最後一個傳輸結束時補的那次 refresh 也會，兩邊對上、按鈕就恢復。只在站牌有畫出 HEAD 時才比，graph 還沒載入或讀不到 HEAD 時不比
+
 ## [2026-10-26] — push / pull 移出主執行緒，關視窗等傳輸跑完
 
 ### 調整

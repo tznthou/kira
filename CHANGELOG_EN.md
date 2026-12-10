@@ -6,6 +6,13 @@ This file tracks notable changes to the README. Format inspired by [Keep a Chang
 
 Before the source was opened, development happened in a private repository, `kira-app`. "kira-app PR #N" and the commit hashes in those entries point there; pull requests in this repository start again at #1.
 
+## [2026-12-10] — A second close during a local write hides the window until the write ends, and Pull and Push turn off when the branch changes outside Kira
+
+### Technical notes (not in the README; kept here for the record)
+
+- A second close while the waiting notice is up, at a moment when a transfer is writing locally (a pull checking out and moving the branch, a push writing the upstream setting), is now held: the window hides, and the app exits once the last write ends. With nothing writing, it still quits at once. Before, that close went through and the app waited for the write on its way out, so the window stayed on screen, frozen, until the write ended (possibly several seconds), which invites a force quit that leaves a half-written checkout. Quitting with ⌘Q or from the Dock can't be blocked, so it still waits for the write before exiting, with the window unresponsive meanwhile
+- When the branch on the station sign doesn't match the branch Push would use, Pull and Push are both disabled, titled "Branch changed outside Kira — Refresh to update". While any push or pull is running, in any repo, background refreshes are skipped, and only a change the watcher reports still has the repo info read again, so a git switch in the terminal reaches the toolbar's Push but not the sign, whose branch name comes from the graph. Before, the sign said main and Push stayed clickable, but it pushed feature, without setting an upstream, and the ahead/behind counts were still main's. A Refresh you click yourself ignores running transfers and reads the graph again, and so does the refresh that follows the last transfer; either one brings the two back in line and the buttons back. The check runs only when the sign shows HEAD, not before the graph loads or when HEAD can't be read
+
 ## [2026-10-26] — Push and pull leave the main thread, and closing waits for them
 
 ### Changed

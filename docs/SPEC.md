@@ -377,6 +377,7 @@ Note:   fetch remote 上的 <branch>，再 fast-forward；分叉了（要 merge�
   - 沒交出過 token 的 `AUTH_FAILED`（401 沒給支援的認證方式；macOS / Linux 的 libgit2 才會這樣回）→ `ACCESS_DENIED`
   - 所以 push / pull 回 `AUTH_FAILED` 只有一種情況：GitHub 對交出去的那把 token 回 401。撤銷的 token（GitHub 一直回 401，libgit2 重送到上限回的是 `NETWORK_ERROR`）因此會被忘掉、登出；`ACCESS_DENIED` 前端寫「Push failed.」/「Pull failed.」，不動登入狀態
 - **`CANCELLED`**：程式已決定結束（見「結束與關視窗」）。之後才送到、或排隊等鎖時決定的，在登記或拿到鎖時回，不碰 repo；pull 在 fetch 之後遇到「立刻結束」時回，不 checkout（追蹤 ref 已更新）
+- **傳輸中分支在外部換了**：有 push 或 pull 在跑時（不管哪個 repo），前端略過 focus 與 watcher 觸發的背景 refresh（原因見「結束與關視窗」的防手震）；其中 watcher 的事件照樣重讀 repo 資訊（`git_get_repo_info`），focus 那條什麼都不讀；graph 與領先 / 落後計數要等傳輸全部結束時補的那次 refresh 才讀。站牌上的分支讀自 graph 的 `head`（`git_get_graph` 回的 HeadInfo），Push / Pull 用的分支讀自 `RepoInfo.head_branch`，所以傳輸中在外部 `git switch` 之後兩邊會暫時對不上：站牌還寫舊分支、計數也還是舊分支的，Push 要推的已經是新分支——不擋的話，按下去推的是站牌沒寫的分支，而且不設 upstream。因此站牌有畫出 HEAD（HeadInfo 的 `oid` 或 `branch` 至少一個不是 null），而且它的 `branch` 跟 `RepoInfo.head_branch` 不一樣時，Pull 與 Push 都停用，title 寫「Branch changed outside Kira — Refresh to update」（`src/components/Topbar/Toolbar.tsx`）。graph 還沒載入（前端手上沒有 HeadInfo）或 HEAD 讀不到（`oid` 與 `branch` 都是 null，站牌不畫）時不比。使用者自己按的 Refresh 不受傳輸影響、會重讀 graph，最後一個傳輸結束時補的那次 refresh 也會；兩邊對上之後按鈕照原本的條件判斷。停用原因有好幾個時 title 只寫第一個符合的，這條排在「還沒有 commit（unborn）」之後、detached HEAD 之前
 - **進度事件** `git-progress`（payload 見下）：100ms 節流、100% 一定送；小 packfile 可能整段都沒有進度事件。前端只比 `repo_id` 與 `op`，分不出同一個 repo 的兩次同種操作
 
 ```
