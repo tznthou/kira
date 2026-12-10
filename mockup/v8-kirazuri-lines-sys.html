@@ -634,7 +634,7 @@
   .dl.eof { color: var(--ink-3); }
   .k { color: var(--syn-kw); } .s { color: var(--syn-str); } .n { color: var(--syn-num); }
   .t { color: var(--syn-type); } .f { color: var(--syn-fn); } .c { color: var(--syn-com); }
-  /* a bidirectional control in the code, named instead of obeyed (Phase 5 Q-T) */
+  /* a bidirectional control in the code, named instead of obeyed (Phase 5) */
   .bidi { padding: 0 3px; margin: 0 1px; border-radius: 3px; font-size: 10px; font-weight: 600; vertical-align: 1px;
           color: var(--warning); background: var(--warning-bg); box-shadow: inset 0 0 0 1px currentColor; }
 
@@ -1137,12 +1137,12 @@
   // the app's formatBytes (src/lib/cloneProgress.ts)
   const formatBytes = (n) => n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${(n / 1024).toFixed(1)} KiB`
     : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MiB` : `${(n / 1024 ** 3).toFixed(2)} GiB`;
-  // how to see a file the display limit kept back (Phase 0b P5 Q3: it cannot be opened in place). Against
+  // how to see a file the display limit kept back (it cannot be opened in place). Against
   // the first parent, as Kira diffs it: on a merge -m --first-parent, since a plain git show prints nothing
   // for a file one side kept as it was. Twelve hex digits, since seven can be ambiguous in a repository the
   // size of the kernel's. The path quoted for the shell (POSIX sh, bash, zsh) unless it is only letters,
   // digits and . _ / -; and as :(literal) when git would read it as a pattern ("[id]" matches i or d).
-  // A path with control characters gets no command, nor does one with bidirectional controls (Phase 5 Q-T):
+  // A path with control characters gets no command, nor does one with bidirectional controls (Phase 5):
   // shown as they are they would make the command read as another file's, and named they would not paste
   function showCommand(c, path) {
     if (/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]/.test(path)) return null;
@@ -1151,7 +1151,7 @@
     return `git show ${c.p.length > 1 ? "-m --first-parent " : ""}${fullOid(c.id).slice(0, 12)} -- ${arg}`;
   }
 
-  /* ---------- highlight: a diff line's code in colour (Phase 5 Q-H) ----------
+  /* ---------- highlight: a diff line's code in colour (Phase 5) ----------
      Copied verbatim into the app (src/lib/v8-highlight.js) by tools/sync_v8_css.py, so it uses nothing else on
      this page; the page uses its esc. Six kinds of token, tried in this order where two could start at the same
      place: comment, string, keyword, number, function (a name being called), type; in JavaScript and TypeScript a
@@ -1160,11 +1160,11 @@
      lines the first line is a string to its end and the lines after it are code (unless they read as text). Only the
      languages below are coloured, chosen by the file's extension;
      anything else (Markdown, text, extensions it does not know) is shown as it is. Lookbehind needs WebKit of
-     Safari 16.4 or later, as the route map's WORD_BREAK already does (Phase 5 Q-W) */
+     Safari 16.4 or later, as the route map's WORD_BREAK already does (Phase 5) */
   // a carriage return inside a line is written as a character reference: through innerHTML the HTML parser turns a bare
   // CR into a line feed, and a line that git counts as one shows as two (review, 2026-10-11)
   const esc = (s) => String(s).replace(/[&<>"\r]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "\r": "&#13;" }[ch]));
-  // a bidirectional control in the code is named, not obeyed (Phase 5 Q-T, Trojan Source): the embeddings, overrides,
+  // a bidirectional control in the code is named, not obeyed (Phase 5, Trojan Source): the embeddings, overrides,
   // isolates and marks would reorder what the line shows, so a string can read as code and a comment. Zero-width
   // joiners stay as they are: emoji are made of them. The line and paragraph separators (U+2028, U+2029) are named
   // too: under white-space: pre WebKit breaks the row at them, and a line git counts as one shows as two (second
@@ -1201,7 +1201,7 @@
       + "extends false finally for from function if implements import in instanceof interface keyof let new null of "
       + "private protected public readonly return satisfies static super switch this throw true try type typeof undefined "
       + "var void while yield";
-    // JSX text, left as it is (Phase 5 Q-H3): a whole line with nothing of code in it — none of ; = ( ) { } [ ] < > " `
+    // JSX text, left as it is (Phase 5): a whole line with nothing of code in it — none of ; = ( ) { } [ ] < > " `
     // | & : // /*, an apostrophe only inside a word (Couldn't), not a list's line (a comma at the end), a comment (* /),
     // a ternary (? :), a negation (!) or a statement (a keyword first: return x) — or the text between a tag and the
     // tag that closes it, taken with the > before it: JSC ranks an alternative that starts with a lookbehind below the
@@ -1251,7 +1251,7 @@
     const ext = /\.([^./]+)$/.exec(path);
     return (ext && EXTENSIONS.get(ext[1].toLowerCase())) || null;
   }
-  // one line of code as HTML. A line over 2,000 characters is not coloured (B1 Q3): a minified bundle's single
+  // one line of code as HTML. A line over 2,000 characters is not coloured: a minified bundle's single
   // line costs more to colour than the colour is worth
   function highlight(src, lang) {
     const re = src.length > 2000 ? null : LANGS.get(lang);
@@ -1633,7 +1633,7 @@
 
   /* ---------- the line legend ---------- */
   // the graph is still out: a roundel's colour and letter come from the route map, so a skeleton dot stands in
-  // for it; the names are already read (Phase 5 Q-L)
+  // for it; the names are already read (Phase 5)
   const SK_ROUNDEL = `<span class="sk sk-rd" aria-hidden="true"><i></i></span>`;
   function renderBranches() {
     const list = $("branch-list");
@@ -1673,7 +1673,7 @@
       </li>`;
     };
     // a read you asked for that failed (opening, Refresh, after a checkout) lists nothing until a read works; a
-    // refresh in the background that fails keeps the old list (Phase 5 Q-B)
+    // refresh in the background that fails keeps the old list (Phase 5)
     list.innerHTML = panel.branches === "error"
       ? `<li class="empty-line"><span role="alert"><b>Couldn't read branches.</b></span> <button class="text-btn" type="button" id="branches-retry">Retry</button></li>`
       // a detached HEAD has no row of its own: the sign says where it is
@@ -1979,7 +1979,7 @@
       // the status read is one of the refresh's reads, and swallows its own error: no notice, the pane says it
       if (takeFail("status")) panel.changes = "error";
       else if (panel.changes === "error") panel.changes = "ok";
-      // so is the branch list's: a Refresh you pressed that cannot read it says so in the list (Phase 5 Q-B)
+      // so is the branch list's: a Refresh you pressed that cannot read it says so in the list (Phase 5)
       if (takeFail("branches")) panel.branches = "error";
       else if (panel.branches === "error") panel.branches = "ok";
       // conflicts resolved in your editor and git add-ed in a terminal: the files come back staged
@@ -2275,7 +2275,7 @@
       return;
     }
     list.innerHTML = prs.map((pr) => {
-      // the line it runs on is read off the map, so none until git_get_graph answers (Phase 5 Q-L)
+      // the line it runs on is read off the map, so none until git_get_graph answers (Phase 5)
       const open = pr.n === openPr, line = walk.loading ? null : lineOf(pr.head);
       return `<li class="pr${open ? " open" : ""}">
         <button class="pr-row" data-pr="${pr.n}" aria-expanded="${open}">
@@ -2481,7 +2481,7 @@
       "+`;",
       "+console.log(banner);",
     ] }] },
-    // a line of JSX text holding an expression is not a line of text (Q-H3), so its apostrophe opens a string that runs
+    // a line of JSX text holding an expression is not a line of text, so its apostrophe opens a string that runs
     // to the end of the line: here to be seen
     { p: "src/App.tsx", s: "A", hunks: [{ o: 0, n: 1, ctx: "", lines: [
       "+export function App({ branch, commits }: Props) {",
@@ -2596,7 +2596,7 @@
   // a commit that touches more than 500 files: the backend sends the first 500 in path order and says so
   const LOCALES = "ar bg cs da de el es fi fr he hu id it ja ko nl no pl pt ro ru sv th tr uk".split(" ");
   const NAMESPACES = "app branches changes clone commit dialogs diff errors graph home menu notices prs pull push recent settings sign-in staging toolbar".split(" ");
-  // a fix that hides what it does with bidirectional controls (Phase 5 Q-T, Trojan Source's stretched string): obeyed,
+  // a fix that hides what it does with bidirectional controls (Phase 5, Trojan Source's stretched string): obeyed,
   // the new if reads as a check on the role and a comment; it is one string, so every caller deletes main. The
   // function line above it carries a pair of isolates, so the hunk header has controls to name too. The binary
   // beside it hides its name the old way: obeyed, scripts/setup<RLO>hs.exe reads as scripts/setupexe.sh. The log
@@ -2722,7 +2722,7 @@
       dropRemote("origin/fix/toolbar-jump");
       branches.find((b) => b.n === "fix/toolbar-jump").pruned = true;
     }
-    // git_list_branches failed on a read you asked for: opening the repo, or a Refresh you pressed (Phase 5 Q-B)
+    // git_list_branches failed on a read you asked for: opening the repo, or a Refresh you pressed (Phase 5)
     else if (s === "branches-error") panel.branches = "error";
     else if (s === "conflict") {
       // a merge run in a terminal stopped on three files; what merged cleanly is staged
