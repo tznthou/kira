@@ -50,7 +50,7 @@
      the push flake moves per progress event under a CSS transition.
      Phase 0b: the accent follows the line you are on — click a local branch
      to check it out, or open with ?on=main.
-     2026-10-05 review: status badges (M/A/D) carry a 1px outline in their
+     2026-10-05: status badges (M/A/D) carry a 1px outline in their
      own colour — the tint alone sat at 1.07–1.09:1 on the sheet, so only
      the letter showed; the outline reads at ≥ 6:1 in both themes.
      Phase 0b shell (2026-10-05): the station sign's other states —
@@ -64,7 +64,7 @@
      error-auth · error-signout) and ?chrome=full; ?fail=<op> makes the
      next push / pull / refresh / connect / signout fail. Disabled buttons
      say why in their title.
-     Phase 0b P5 (2026-10-10): the sidebar, the right pane and the diff in
+     Phase 0b panels (2026-10-10): the sidebar, the right pane and the diff in
      their other states, said in five ways (an empty state in the area, a
      line in a list, a strip at the top of an area, a cell in place of a
      file's hunks, a skeleton). A press that fails says so in the sign; an
@@ -650,7 +650,7 @@
   @media (prefers-reduced-motion: no-preference) { .skeleton i::after, .sk-row i::after, .sk i::after { animation: kl-shimmer 1.1s ease-out infinite; } }
   @keyframes kl-shimmer { to { transform: translateX(100%); } }
 
-  /* ============================== PANEL STATES (Phase 0b P5) ==============================
+  /* ============================== PANEL STATES (Phase 0b) ==============================
      Five ways, one per state: an empty state in the area (the .diff-empty layout), a line in a list
      (.empty-line), a strip at the top of an area, a cell in place of a file's hunks, a skeleton.
      A press that fails says so in the sign (the shell's notice); an area that cannot be read, here */
@@ -939,7 +939,7 @@
   };
   const LETTER = { main: "M", t15g: "T", tj: "J", t15f: "F", t15e: "E", t15d: "D", t15b: "B", t15c: "C" };
   const lc = (br) => `var(${LINE[br] || "--l-trunk"})`;
-  // a lodger (a ref with no line of its own, route rules decision C) gets no letter; --l is the line it sits on.
+  // a lodger (a ref with no line of its own) gets no letter; --l is the line it sits on.
   // A branch older than the loaded commits has no line on the map at all: a dashed ring, no colour
   const roundel = (br, { hollow = false, lodge = false, beyond = false } = {}) => {
     if (beyond) return `<span class="rd beyond" aria-hidden="true"><svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="8.25"/></svg></span>`;
@@ -980,8 +980,8 @@
     "4c6dafd": [{ k: "remote", n: "origin/feat/t15f-motion", br: "t15f" }],
     "9a70f3f": [{ k: "remote", n: "origin/feat/t15e-graph-layout", br: "t15e" }],
   };
-  // feat/t9d-watcher (Phase 0b P5): an old branch, its tip and its upstream's both older than the 23 commits
-  // loaded — in the legend, not on the map (route rules decision C). One commit not pushed and two on origin
+  // feat/t9d-watcher (Phase 0b): an old branch, its tip and its upstream's both older than the 23 commits
+  // loaded — in the legend, not on the map. One commit not pushed and two on origin
   // not pulled: a branch on the map with counts would move its remote ref or add commits to the map
   const branches = [
     { n: "feat/t15g-graph-density", br: "t15g", current: true },
@@ -1010,7 +1010,7 @@
     { n: 38, title: "Give Refresh a fixed min-width so the toolbar stops shifting", author: "tznthou", ago: "2h ago", review: "approved", ci: "pending", head: "e81d6b0", diff: "e81d6b0" },
     { n: 37, title: "T15g: adaptive lane gutter for dense histories", author: "tznthou", ago: "1d ago", draft: true, ci: "success", head: "4f2a9c1", diff: "c9e41f2" },
   ];
-  // ctx: what libgit2 writes after a hunk's @@ … @@ (Phase 5 B2), the nearest line above the hunk that starts with
+  // ctx: what libgit2 writes after a hunk's @@ … @@ (Phase 5), the nearest line above the hunk that starts with
   // a letter, _ or $ — none for a hunk at the top of a file. c9e41f2's is what the fixture repository gives
   const diffs = {
     c9e41f2: [
@@ -1100,12 +1100,12 @@
     unborn: null,      // { n, br }: HEAD names a branch that has no commit yet (git init)
     unknown: false,    // git_get_ahead_behind has not answered (aheadBehind is null)
   };
-  // the graph's own state (Phase 0b P4): the window git_get_graph returned
+  // the graph's own state (Phase 0b): the window git_get_graph returned
   const walk = {
     truncated: true,   // GraphData.truncated — the merge at the bottom has both parents beyond the window
     loading: false,    // opening a repo: git_get_graph has not answered yet
   };
-  // the panels' own state (Phase 0b P5): what git_list_branches, git_get_status, github_list_prs,
+  // the panels' own state (Phase 0b): what git_list_branches, git_get_status, github_list_prs,
   // github_get_pr_diff and git_get_diff answered — still out, failed, or read. Signed out and "not GitHub"
   // come from the shell (the backend asks whether origin is on github.com before it reads the token)
   const panel = {
@@ -1162,13 +1162,13 @@
      anything else (Markdown, text, extensions it does not know) is shown as it is. Lookbehind needs WebKit of
      Safari 16.4 or later, as the route map's WORD_BREAK already does (Phase 5) */
   // a carriage return inside a line is written as a character reference: through innerHTML the HTML parser turns a bare
-  // CR into a line feed, and a line that git counts as one shows as two (review, 2026-10-11)
+  // CR into a line feed, and a line that git counts as one shows as two
   const esc = (s) => String(s).replace(/[&<>"\r]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "\r": "&#13;" }[ch]));
   // a bidirectional control in the code is named, not obeyed (Phase 5, Trojan Source): the embeddings, overrides,
   // isolates and marks would reorder what the line shows, so a string can read as code and a comment. Zero-width
   // joiners stay as they are: emoji are made of them. The line and paragraph separators (U+2028, U+2029) are named
-  // too: under white-space: pre WebKit breaks the row at them, and a line git counts as one shows as two (second
-  // review, 2026-10-12; the same symptom as a bare carriage return, by another door)
+  // too: under white-space: pre WebKit breaks the row at them, and a line git counts as one shows as two (the
+  // same symptom as a bare carriage return, by another door)
   const BIDI = { "\u202a": "LRE", "\u202b": "RLE", "\u202c": "PDF", "\u202d": "LRO", "\u202e": "RLO", "\u2066": "LRI",
     "\u2067": "RLI", "\u2068": "FSI", "\u2069": "PDI", "\u200e": "LRM", "\u200f": "RLM", "\u061c": "ALM",
     "\u2028": "LS", "\u2029": "PS" };
@@ -1182,17 +1182,17 @@
     const either = (...res) => new RegExp(res.map((re) => re.source).join("|"));
     const tokens = (kinds) => new RegExp(Object.entries(kinds).map(([k, re]) => `(?<${k}>${re.source})`).join("|"), "g");
     // [\s\S] rather than .: a line can hold U+2028 or a bare carriage return, which . does not cross, and a block comment
-    // that cannot reach the end of the line is tried again from every /* it holds (quadratic; review, 2026-10-11)
+    // that cannot reach the end of the line is tried again from every /* it holds (quadratic)
     const comment = /\/\/[\s\S]*|\/\*[\s\S]*?(?:\*\/|$)|^\s*\*[\s\S]*/;
     // a string the line does not close runs to the end of the line, as the first line of a template literal does in an
     // editor: one match either way, where a string that had to close was tried again from every quote inside it
-    // (quadratic on JavaScriptCore; review, 2026-10-11). Its escapes cross U+2028 and a carriage return for the same
+    // (quadratic on JavaScriptCore). Its escapes cross U+2028 and a carriage return for the same
     // reason, and a lone backslash at the end of the line is taken too: the escape could not take it and $ before it does
-    // not match, so every quote before it was tried again as the opening one (second review, 2026-10-12).
+    // not match, so every quote before it was tried again as the opening one.
     // Every single quote starts a string, an apostrophe too (You're in a line of JSX text holding an expression reads as
     // a string from there to the end of the line): a rule that took some of them for apostrophes (glued to a word, after
     // a closing brace) took the opening quote of a legal string in the same place too (}'…', get'…'(){}, void'…'), and
-    // the line could then show a call after it as a comment (third review, 2026-10-12). A regular expression holding a
+    // the line could then show a call after it as a comment. A regular expression holding a
     // lone quote (/'/g) reads as a string from that quote on: this highlighter knows no regular expression literals
     const quoted = /"(?:[^"\\]|\\[\s\S])*(?:"|\\?$)|'(?:[^'\\]|\\[\s\S])*(?:'|\\?$)/;
     const number = /\b(?:0[xXoObB][\da-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?)n?\b/;
@@ -1208,7 +1208,7 @@
     // ones after it (2026-10-11). A lone name or number on its own line of a longer expression reads as text too
     const proseChar = /(?:[^;=(){}\[\]<>"'`|&:\/]|\/(?![\/*])|(?<=\w)'(?=\w))/;
     // the comma rule is a lookahead over the whole line, read once; as a lookbehind at the end it re-read the spaces on
-    // every step back (quadratic on "a," and spaces; review, 2026-10-11)
+    // every step back (quadratic on "a," and spaces)
     const proseLine = new RegExp(`^\\s*(?![*/?:!])(?!(?:${anyOf(JS_WORDS)})(?![\\w$]))(?![\\s\\S]*,\\s*$)(?=\\S)${proseChar.source}*$`);
     const tagText = />[^<>{}]+(?=<\/)/;
     return new Map([
@@ -1307,7 +1307,7 @@
   /* ---------- the map ---------- */
   const lanesSvg = $("lanes"), rowsEl = $("rows"), graphEl = $("graph");
 
-  // every edge with its line and a 0° / 45° / 90° route (route rules, combo A): a link (a fork, a merge)
+  // every edge with its line and a 0° / 45° / 90° route: a link (a fork, a merge)
   // across one or two columns turns once at 45°; across three or more, or wider than it is tall, it runs
   // a Z along the row boundary beside the station it turns into — no station sits on a boundary, so the
   // run never grazes one. A merge into a parent whose own line comes straight down into it (main merged
@@ -1477,7 +1477,7 @@
   // pass REF_BUDGET the rest fold into "+N". A branch's own remote-tracking ref at the same station says
   // only where it is ("origin": same line, so same letter and colour) — after a push that pair is the
   // commonest row, and two copies of one long name would fill it. A HEAD branch with no line of its own
-  // yet still has a letter and colour of its own (route rules decision D), and its remote takes them too
+  // yet still has a letter and colour of its own, and its remote takes them too
   const REF_CAP = 32, REF_BUDGET = 40;
   const cutName = (s) => (s.length <= REF_CAP ? s : `${s.slice(0, REF_CAP - 1)}…`);
   // HEAD first, each branch followed by its own remote-tracking refs, then the other remotes, then tags;
@@ -1534,7 +1534,7 @@
     }
     end.innerHTML = html;
   }
-  // HEAD is on a branch whose tip is older than the window (route rules §3: head.line = null)
+  // HEAD is on a branch whose tip is older than the window (head.line = null)
   const hereBeyond = () => !shell.detached && !shell.unborn && headId === null;
 
   // opening a repo: a blank line with stops, and rows of bars, until git_get_graph answers
@@ -1659,7 +1659,7 @@
     const blocked = busy ? `Disabled while ${VERB[busy]}` : null;
     const cur = current();
     const row = (b) => {
-      // a branch beyond the window wears its own line once you are on it (route rules decision D), and so does its remote
+      // a branch beyond the window wears its own line once you are on it, and so does its remote
       const beyond = !!b.beyond && !(b.current || (b.remote && cur && b.n === `origin/${cur.n}`));
       const title = b.remote ? "Remote branch (read-only)" : blocked || (b.current ? `Current branch: ${b.n}` : `Switch to ${b.n}`);
       return `<li class="branch${b.current ? " current" : ""}${b.remote ? " remote" : ""}">
@@ -1686,7 +1686,7 @@
 
   /* ---------- your line: checkout moves you, the accent follows ---------- */
   const current = () => branches.find((b) => b.current);
-  // detached: you are on whichever line the HEAD station belongs to (route rules §2.2, §6.1);
+  // detached: you are on whichever line the HEAD station belongs to;
   // unborn: on the branch HEAD names, which has no commit yet
   const yourLine = () => (shell.detached ? commits[indexOf().get(headId)].br : shell.unborn ? shell.unborn.br : current().br);
   function syncLine() {
@@ -1711,7 +1711,7 @@
     }
     return null;
   }
-  // route rules decision D: a HEAD branch with no line of its own — a lodger, or one older than the window —
+  // a HEAD branch with no line of its own — a lodger, or one older than the window —
   // still has a letter and a colour of its own, and its own remote wears them too; once HEAD leaves it is a
   // lodger again. Letters and colours are computeRoutes' (state_routes.mjs lodger-checkout, beyond-checkout):
   // HEAD's letter comes first, so on feat/t9d-watcher it takes T and feat/t15g-graph-density becomes G
@@ -1745,7 +1745,7 @@
     const target = branches.find((b) => b.n === name && !b.remote), tip = tipOf(name);
     if (!target || target.current || (!tip && !target.beyond) || busy) return;
     clearNotice();
-    // the app closes its checkout dialog on failure too, so the notice is not under the dialog's veil (Phase 0b P5 §3)
+    // the app closes its checkout dialog on failure too, so the notice is not under the dialog's veil (Phase 0b)
     if (takeFail("checkout")) return showNotice("Checkout failed.", "Commit or stash first.", branchBtn(name));
     for (const list of Object.values(refs)) {
       for (const r of list) {
@@ -1808,7 +1808,7 @@
   const strip = (title, detail) => `<div class="strip"><svg aria-hidden="true"><use href="#i-warn"/></svg><span><b>${title}</b> ${detail}</span></div>`;
   // what the backend held back, at the top of a commit's diff or a pull request's files: the files past the first 500
   // (GitHub refuses a pull request's diff of more than 300 files, so only a commit's, in practice), and the files the
-  // display limit kept back (B1), each of which says so in its own cell too
+  // display limit kept back, each of which says so in its own cell too
   const limitStrips = (files, cut, whole) => {
     const kept = files.filter((f) => f.omitted), big = kept.filter((f) => f.omitted.reason === "File").length;
     const why = [big && `${big} too large`, kept.length - big && `${kept.length - big} over the display limit`].filter(Boolean).join(", ");
@@ -2099,7 +2099,7 @@
     clearNotice();
     shell.auth = "connecting";
     renderAccount(); renderPRs();
-    // the app shows the device-code dialog in between (Phase 0b P6); the demo jumps to the outcome
+    // the app shows the device-code dialog in between (Phase 0b); the demo jumps to the outcome
     setTimeout(() => {
       if (takeFail("connect")) {
         shell.auth = "out";
@@ -2328,11 +2328,11 @@
     if (f.tooLarge) body = `<div class="dcell warn"><b>Over 10 MB.</b> Diff skipped.</div>`;
     else if (f.binary) body = `<div class="dcell">Binary file</div>`;
     else if (f.omitted) {
-      // kept back by the display limit (B1): too big on its own, or the files before it used the limit up
+      // kept back by the display limit: too big on its own, or the files before it used the limit up
       const { reason, lines, bytes } = f.omitted;
       const size = `<span class="size">${plural(lines, "line")} · ${formatBytes(bytes)}</span>`;
       // no command for a renamed file: with only the new path git cannot pair the rename and prints the file as added
-      // in full (review, 2026-10-11; the command would need the old path too)
+      // in full (the command would need the old path too)
       const cmd = c && f.s !== "R" ? showCommand(c, f.p) : null;
       body = `<div class="dcell warn"><div>${reason === "File" ? "<b>Too large to show.</b>" : "<b>Not shown.</b> The files before it used up the display limit."} ${size}</div>`
         + (cmd ? `<div class="how">In a terminal: <code>${esc(cmd)}</code></div>` : "") + `</div>`;
@@ -2419,7 +2419,7 @@
     "error-open": ["Couldn't open repo.", "It may have moved.", null],
     "error-auth": ["GitHub sign-in failed.", "Check your network.", acctBtn],
     "error-signout": ["Sign out failed.", "Try again.", acctBtn],
-    // Phase 0b P5: a press in the sidebar or the changes pane that failed (DIRTY_TREE, GIT_IDENTITY_MISSING)
+    // Phase 0b: a press in the sidebar or the changes pane that failed (DIRTY_TREE, GIT_IDENTITY_MISSING)
     "error-checkout": ["Checkout failed.", "Commit or stash first.", branchBtn("fix/toolbar-jump")],
     "error-commit": ["Commit failed.", "Set your git name and email.", commitBtn],
   };
@@ -2433,7 +2433,7 @@
       if (branches[i].remote && (name === null || branches[i].n === name)) branches.splice(i, 1);
     }
   }
-  /* ---------- graph states (Phase 0b P4): lanes, colours and letters are computeRoutes' for the same GraphData ---------- */
+  /* ---------- graph states (Phase 0b): lanes, colours and letters are computeRoutes' for the same GraphData ---------- */
   let reselect = false;  // a state that stands for "just opened": the selection is HEAD, or nothing
   // another repository: the sign names it, and opening it put it at the top of the recent list
   function otherRepo(name) {
@@ -2469,7 +2469,7 @@
     { id: "a17f3c0", lane: 0, br: "main", s: "Initial commit", p: [], t: "2026/10/02 21:31" },
   ];
   const YOUNG_DIFFS = {
-    // a template literal over three lines (review decision A, 2026-10-12): its first line is a string to the end of the
+    // a template literal over three lines: its first line is a string to the end of the
     // line, the line inside it is code that knows nothing of it, its last line is the closing backtick's string
     b41c7e2: [{ p: "src/main.ts", s: "M", hunks: [{ o: 1, n: 1, ctx: "", lines: [
       " import { invoke } from \"@tauri-apps/api/core\";",
@@ -2502,7 +2502,7 @@
       "+console.log(\"kira-new\");",
     ] }] }],
   };
-  // one small history that meets every routing case (route rules combo A): a fork across three columns
+  // one small history that meets every routing case: a fork across three columns
   // (legend) with one across two joining its boundary (gutter), a fork wider than it is tall (compass) with
   // one from the next column joining its boundary (search), main merged into a branch (search), and links
   // crossing a line. Lanes, colours and letters are computeRoutes'
@@ -2548,7 +2548,7 @@
     ] }] }],
   };
 
-  /* ---------- panel states (Phase 0b P5): the diff at its limits, a big commit, a big working tree ---------- */
+  /* ---------- panel states (Phase 0b): the diff at its limits, a big commit, a big working tree ---------- */
   // a deterministic run of hex digits, for generated names
   const hexAt = (i, len = 8) => {
     let x = Math.imul(i + 1, 2654435761) >>> 0, s = "";
@@ -2562,7 +2562,7 @@
     while (s.length < n) { k++; const a = ids[k % 12], b = ids[(k * 7) % 12]; s += `var ${a}${k % 97}=function(${a},${b}){return ${a}&&${b}.call(this,${a},${k % 31})},`; }
     return s.slice(0, n);
   }
-  // the merge of #36 at the display limit (B1), files in path order as the backend sends them: two built bundles
+  // the merge of #36 at the display limit, files in path order as the backend sends them: two built bundles
   // of one long line each use up most of the 256K characters, so the notes after them no longer fit (Total) while
   // the small files after the notes still do; the lock file is over 2,000 lines on its own (File). The film is over
   // 10 MB (libgit2 skips it), the icon is binary, the release script only changed its mode, and the capability
@@ -2600,7 +2600,7 @@
   // the new if reads as a check on the role and a comment; it is one string, so every caller deletes main. The
   // function line above it carries a pair of isolates, so the hunk header has controls to name too. The binary
   // beside it hides its name the old way: obeyed, scripts/setup<RLO>hs.exe reads as scripts/setupexe.sh. The log
-  // line holds a bare carriage return: through innerHTML it would read as two lines (review, 2026-10-11)
+  // line holds a bare carriage return: through innerHTML it would read as two lines
   const BIDI_DIFF = () => [{ p: "scripts/setup\u202ehs.exe", s: "A", binary: true, hunks: [] },
     { p: "src/lib/github.ts", s: "M", hunks: [{ o: 40, n: 40,
     ctx: "export async function refetchPRs(repo: Repo) { // \u2066readers wait\u2069", lines: [
@@ -2670,7 +2670,7 @@
     }
     else if (s === "new-branch") {
       // git switch -c feat/v8-graph on main: no commit of its own yet, so HEAD sits on the trunk's
-      // station and the accent is the branch's own colour (route rules decision D)
+      // station and the accent is the branch's own colour
       LINE.v8g = "--l-shinsha"; LETTER.v8g = "V";
       leaveCurrent();
       refs.dd9ba36.unshift({ k: "head", n: "feat/v8-graph", br: "v8g" });
@@ -2680,7 +2680,7 @@
       headId = selectedId = "dd9ba36"; reselect = true;
     }
     else if (s === "head-beyond") {
-      // an old branch checked out: its tip is older than the 23 commits loaded (route rules §3)
+      // an old branch checked out: its tip is older than the 23 commits loaded
       LINE.old = "--l-odo"; LETTER.old = "O";
       leaveCurrent();
       branches.push({ n: "feat/old", br: "old", current: true }, { n: "origin/feat/old", br: "old", remote: true });
@@ -2709,7 +2709,7 @@
       branches.push({ n: "release/0.1", br: "main", lodge: true }, { n: "origin/release/0.1", br: "main", remote: true, lodge: true });
       sortLegend();
     }
-    // ---------- Phase 0b P5: the sidebar, the right pane, the diff ----------
+    // ---------- Phase 0b: the sidebar, the right pane, the diff ----------
     else if (s === "opening") {
       // just opened: nothing has answered — not the graph, the branches, the status, the pull requests, nor ahead/behind
       applyState("loading");
@@ -2744,7 +2744,7 @@
     else if (s === "pr-diff-loading") panel.prDiff = "loading";
     else if (s === "pr-diff-error") panel.prDiff = "error";
     else if (s === "pr-diff-empty") { diffs.pr38 = []; prs.find((p) => p.n === 38).diff = "pr38"; }
-    // #38 also updates the lock file, too large to show on its own (the display limit, B1); files in path order
+    // #38 also updates the lock file, too large to show on its own (the display limit); files in path order
     else if (s === "pr-diff-limits") {
       diffs.pr38 = [{ p: "package-lock.json", s: "M", omitted: { reason: "File", lines: 3412, bytes: 143566 }, hunks: [] }, ...diffs.e81d6b0];
       prs.find((p) => p.n === 38).diff = "pr38";
