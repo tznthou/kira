@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""走線寫進基準的審查材料（0b P4，組合 A）：
+"""走線寫進基準的檢視材料（0b，組合 A）：
 - drawing.png：交叉與匯流的畫法 —— 實驗室原本的畫法（每條連接線自帶套管、遠到近逐條疊）vs 基準實作（直線挖洞）
 - near.png：線與線只隔 3px 的兩種 —— 同一站（Z 的水平段從 1 欄 45° 的轉角下方 3px 經過）與橋邊（Z 的轉角就在它跨過、已挖洞的直線旁）
-- miniz.png：同一站那種在列界匯流（規則 5，子超 2026-10-08 定）前後
-- triple.png：三條匯進同一站（1 欄 45° + 2 欄 45° + Z）時的兩種處理（子超選 b：同側全部沿列界）
+- miniz.png：同一站那種在列界匯流（2026-10-08 定）前後
+- triple.png：三條匯進同一站（1 欄 45° + 2 欄 45° + Z）時的兩種處理（選了 b：同側全部沿列界）
 - base.png：基準本身（?state=routes 全圖與兩個匯流站、?state=new-branch 按 Commit 之後）
-drawing / near / triple 是裁定時的紀錄（near 的實驗室格子 = 沒有規則 5 的組合 A）
+drawing / near / triple 是做決定時的紀錄（near 的實驗室格子 = 沒有列界匯流的組合 A）
 - index.html：Safari 連結（實驗室與基準）
 
 用法：python3 mockup/tools/routes/routes_review.py [--theme light|dark] [--out DIR]
-      預設 ~/Documents/kira-v8-compare/routes-0b/<日期-時間>-<theme>/（亮暗一次一個，各自一個資料夾；已存在就拒絕：審查圖不覆蓋）
+      預設 ~/Documents/kira-v8-compare/routes-0b/<日期-時間>-<theme>/（亮暗一次一個，各自一個資料夾；已存在就拒絕：檢視圖不覆蓋）
 先跑 lab_data.mjs。圈起來的位置 = route_cases.mjs 回報的貼近點（SVG 座標）。
 """
 import argparse

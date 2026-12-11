@@ -4,7 +4,7 @@ import { useNoticeStore, SHELL_NOTICES } from "@/stores/noticeStore";
 import { githubLogout, githubGetAuthStatus } from "@/lib/tauri";
 import { connectGitHub } from "@/components/Auth/connectGitHub";
 
-// v8 基準站牌角落的 GitHub 帳號（0b §1、子超裁定 B1）：登入後點帳號開小選單「Signed in as … /
+// v8 基準站牌角落的 GitHub 帳號：登入後點帳號開小選單「Signed in as … /
 // Sign out」，未登入時同一個位置是 Connect GitHub，連線中停用。device code 對話框由 App root
 // render（不在站牌裡：站牌整條是拖曳區）。
 export function Account() {

@@ -434,7 +434,7 @@ Note:   點擊 recent repo 的安全 entry point。Path 必須先在後端 store
         後 webview 注入任意路徑取得 repo_id 做 stage/commit）。
         成功後 backend 內部 bump last_opened（add_canonical_in_dir）。
 
-        ⚠️ 已知 attack model 缺漏 (T13a Codex review)：allowlist 對同
+        ⚠️ 已知 attack model 缺漏 (T13a)：allowlist 對同
         個 webview 不是 secret——惡意 renderer 可 recent_repos_get →
         拿到 stored paths → git_open_recent_repo(path) 取得 repo_id →
         對 historical opened repos 做 stage/commit。攻擊 blast radius

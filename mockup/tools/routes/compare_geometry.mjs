@@ -1,15 +1,15 @@
 #!/usr/bin/env node
-// Phase 4a step 4：走線幾何的 TS 模組（src/lib/routeGeometry.ts）與兩個 oracle 互比。
+// Phase 4a：走線幾何的 TS 模組（src/lib/routeGeometry.ts）與兩個 oracle 互比。
 // 1. route_cases.mjs（走線的第二份實作，照規格文字另寫）：四個真 repo 的整份 dump，加上截斷視窗——v8fixture / kira / work 每一個
 //    LIMIT、react 每 50 列一個（truncated: true，同 route_cases 的 LIMIT=N）——與 state:routes / young / default。
 //    比：繪製順序逐條相同的 (顏色, 折線)；橋（被挖洞的下層線 + 交點）同一組；SVG 高度。route_cases 不算寬與 --gutter，
-//    另查它們裝得下實際畫出來的線（最右 x + 28 / + 24 = 基準的留白）——軌道線可能在所有站的右邊（v8-phase4-plan.md 0.4 #11）
+//    另查它們裝得下實際畫出來的線（最右 x + 28 / + 24 = 基準的留白）——軌道線可能在所有站的右邊
 // 2. 基準原始碼：從 mockup/v8-kirazuri-lines-sys.html 依標記抽出 edges() / drawMap() 與示範資料（預設 / young / routes），
 //    stub 掉 DOM 跑一次，拿它寫進 <svg> 的 innerHTML、寬、高、viewBox 與 --gutter，跟「routeGeometry 的輸出照基準的寫法組成的字串」
-//    逐字比。route_cases 不算 SVG 寬、--gutter、站型與洞的字串（v8-phase4-plan.md 0.3），這一段補上；
+//    逐字比。route_cases 不算 SVG 寬、--gutter、站型與洞的字串，這一段補上；
 //    下面的 render() 也就是 graph 元件（4b）要寫出的 SVG 的參考
 // 先證明比較器會叫：改一個座標 / 一個顏色 / 拿掉一座橋 / 對調兩條的順序 / 高度差 1 / 寬少一欄 / SVG 改一個字都要被抓到，
-// 對照組 route_cases --rules a1（沒有規則 5）與 old（定案前）在 state:routes 上都必須與 TS 不同。
+// 對照組 route_cases --rules a1（沒有列界匯流）與 old（舊的基準規則）在 state:routes 上都必須與 TS 不同。
 //
 // 用法：npx vite-node mockup/tools/routes/compare_geometry.mjs [--selftest]
 //   （不能用 node --experimental-strip-types：routeGeometry.ts 從 "./routeMap" 實值 import pushTo，Node 的 ESM 不補副檔名；
@@ -55,7 +55,7 @@ function fromTs(graph) {
 }
 
 // 寬與 --gutter 要裝得下畫出來的東西：route_cases 不算這兩個，真 repo 上沒有 oracle → 用基準的留白（最右一欄 + 8 / + 24）
-// 對「實際畫到的最右 x」檢查。照搬基準（站的最大欄）時，軌道線在所有站右邊的視窗會在這裡失敗（v8-phase4-plan.md 0.4 #11）
+// 對「實際畫到的最右 x」檢查。照搬基準（站的最大欄）時，軌道線在所有站右邊的視窗會在這裡失敗
 function fit(geo) {
   const xs = [...geo.edges.flatMap((e) => e.pts.map((p) => p[0])), ...geo.stations.map((s) => s.x)];
   if (xs.length === 0) return [];

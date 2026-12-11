@@ -100,7 +100,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---- 清單與它的狀態（Phase 5 5c step 8，基準 renderPRs）----
+// ---- 清單與它的狀態（Phase 5 5c，基準 renderPRs）----
 describe("PR pane: the list and its states", () => {
   it("test_prPane_loading_skeletonRowsWithALabel", () => {
     mocked.getPRs.mockReturnValue(new Promise(() => undefined));
@@ -423,7 +423,7 @@ describe("PR pane: signing in and out", () => {
   });
 });
 
-// ---- 展開一筆：它的檔（D11 全部），用 diff 區的檔案元件與條 ----
+// ---- 展開一筆：它全部的檔，用 diff 區的檔案元件與條 ----
 describe("PR pane: a pull request's files", () => {
   it("test_prPane_open_skeletonThenFiles_andCloseAgain", async () => {
     const read = deferred<DiffResult>();
@@ -455,7 +455,7 @@ describe("PR pane: a pull request's files", () => {
     await waitFor(() => expect(container.querySelector(".pr-body .empty-line")?.textContent).toBe("No file changes"));
   });
 
-  // 超過 GitHub 的上限（406 too_large）或 Kira 的 1 MB：一條、沒有 Retry（是事實不是失敗，D12）
+  // 超過 GitHub 的上限（406 too_large）或 Kira 的 1 MB：一條、沒有 Retry（是事實不是失敗）
   it("test_prPane_tooLarge_stripWithoutRetry", async () => {
     mocked.getPRDiff.mockRejectedValue({ code: "PR_DIFF_TOO_LARGE", message: "pull request diff too large" });
     const { container } = renderPane();
@@ -468,7 +468,7 @@ describe("PR pane: a pull request's files", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  // 收合的檔（B1）：跟 diff 區同兩條，文案換 pull request；格內沒有指令（PR 的檔不在本機）
+  // 收合的檔：跟 diff 區同兩條，文案換 pull request；格內沒有指令（PR 的檔不在本機）
   it("test_prPane_limits_stripsAndCellsWithoutACommand", async () => {
     mocked.getPRDiff.mockResolvedValue(
       diffOf(
@@ -508,7 +508,7 @@ describe("PR pane: a pull request's files", () => {
     expect(mocked.getPRDiff).toHaveBeenCalledTimes(2);
   });
 
-  // 連點兩筆、先點的那筆的檔後到：畫的是後點的那筆（守門：diffRequestId；Gemini 測試面）
+  // 連點兩筆、先點的那筆的檔後到：畫的是後點的那筆（守門：diffRequestId）
   it("test_prPane_switchingPullRequests_theEarlierOnesFilesLandingLate_areIgnored", async () => {
     const d39 = deferred<DiffResult>();
     const d38 = deferred<DiffResult>();

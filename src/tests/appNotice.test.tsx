@@ -7,7 +7,7 @@ import { useNoticeStore } from "@/stores/noticeStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { useAuthStore } from "@/stores/authStore";
 
-// 站牌失敗提示的生命週期（v8 0b §3、Phase 3 計畫 step 5）：誰寫入、誰清掉、誰不能清。
+// 站牌失敗提示的生命週期（Phase 3）：誰寫入、誰清掉、誰不能清。
 // render 整個 App：tauri.ts 用真實作，只覆寫會碰後端的函式。homeDir 沒覆寫 → 非 Tauri 環境
 // reject → 站牌走退回路徑（完整路徑），這裡不關心。
 const h = vi.hoisted(() => ({

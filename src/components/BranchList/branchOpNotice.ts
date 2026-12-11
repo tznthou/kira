@@ -8,7 +8,7 @@ const VERDICT: Record<BranchOp, string> = {
   create: "Create failed.",
 };
 
-// 錯誤碼 → 一句下一步（0b P5 規格 §3 的表；預算同殼層批：1200px、未登入的站牌放得下）。只有對得上操作
+// 錯誤碼 → 一句下一步（預算同殼層批：1200px、未登入的站牌放得下）。只有對得上操作
 // 的碼才給，其他只寫結論（同殼層）
 const NEXT: Record<BranchOp, Record<string, string>> = {
   checkout: {

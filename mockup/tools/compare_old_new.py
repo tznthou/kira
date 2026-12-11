@@ -9,7 +9,7 @@
 用法：python3 mockup/tools/compare_old_new.py [--out DIR]
 前提：vite dev server 在 http://localhost:1420（npm run dev 或 npx vite --port 1420 --strictPort）
 輸出：DIR/{old,new}-{light,dark}.png（@2x）＋ compare-{light,dark}.png（左舊右新，上方標題）；
-      預設 ~/Documents/kira-v8-compare/old-new/<日期-時間>/（已存在就拒絕：審查圖不覆蓋；2026-10-05 那批在
+      預設 ~/Documents/kira-v8-compare/old-new/<日期-時間>/（已存在就拒絕：檢視圖不覆蓋；2026-10-05 那批在
       kira-v8-compare/ 根目錄）。每期移植後重拍可看進度
 """
 import argparse

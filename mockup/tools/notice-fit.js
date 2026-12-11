@@ -1,7 +1,7 @@
 // 失敗提示文案放不放得下：把候選字串塞進 #notice-text，量 scrollWidth − clientWidth（>0 = 被截）。
 // 用法：wk-shot "<基準>?state=signed-out,diverged,error-auth" 1200 800 - notice-fit.js ready
 // 最擠的情境 = 最窄視窗 + 帳號位最寬（未登入）+ Pull 帶落後計數（#pull 沒有 min-width）；
-// 少了任一項都會量出錯誤的「fits」（2026-10-05 獨立審查抓到）
+// 少了任一項都會量出錯誤的「fits」
 // 等待色調（關視窗時有傳輸在跑，2026-10-23）的文字鈕 Keep open 比 × 寬，文字框比較窄：載入的提示是等待色調時
 // 量 W 那組，網址換成 ?state=signed-out,diverged,closing（push 進行中）或 …,closing-transfer（工具列閒著）
 // room = 放得下時離被截還有多少：工具列左緣 − 站牌的 gap − 提示右緣（文字框會長到剛好容下內容，放得下時
@@ -27,7 +27,7 @@
     ["Couldn't open repo.", "It may have moved."],
     ["GitHub sign-in failed.", "Check your network."],
     ["Sign out failed.", "Try again."],
-    // 0b P5：側欄與 Changes 按了才失敗的（規格 §3 站牌提示文案）
+    // 0b：側欄與 Changes 按了才失敗的（站牌提示文案）
     ["Checkout failed.", "Commit or stash first."],
     ["Checkout failed.", "Finish the merge first."],
     ["Checkout failed.", "Branch not found."],
@@ -44,7 +44,7 @@
     ["Commit failed.", ""],
     ["Commit failed.", "Set your git name and email."],
   ];
-  // 2026-10-23 子超定只留結論句：帶「Close the window again to quit now.」在 1200 最擠情境截 144–210px，
+  // 2026-10-23 決定只留結論句：帶「Close the window again to quit now.」在 1200 最擠情境截 144–210px，
   // 那句改放 tooltip
   const W = [
     ["Closing after the push.", ""],

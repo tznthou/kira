@@ -58,7 +58,7 @@ Before the source was opened, development happened in a private repository, `kir
 
 ### Technical notes (not in the README; kept here for the record)
 
-- 4b's quality pipeline (serial: Codex review → simplify → security review → final verification) added three limits: the tooltip shows at most four lines of the subject (the smallest window's graph pane is 388 px, and at four lines every row has room above or below); at most 1000 UTF-16 units of a subject reach the DOM (the old graph cut at 50 characters, and once v8 left the cut to CSS a hostile repo's giant subjects went in whole); a bridge budget (20,000,000 search pairs / 50,000 holes, calibrated on the 18,331 holes in git/git's first 1000 rows, which scrolled with every frame under 50 ms)
+- 4b's quality pipeline (serial: code review → simplify → security review → final verification) added three limits: the tooltip shows at most four lines of the subject (the smallest window's graph pane is 388 px, and at four lines every row has room above or below); at most 1000 UTF-16 units of a subject reach the DOM (the old graph cut at 50 characters, and once v8 left the cut to CSS a hostile repo's giant subjects went in whole); a bridge budget (20,000,000 search pairs / 50,000 holes, calibrated on the 18,331 holes in git/git's first 1000 rows, which scrolled with every frame under 50 ms)
 - Off the main thread today: the GitHub network commands, clone, and the two dialogs (open a repo, choose a clone destination). Local git commands — graph, diff, push / pull and the rest — are still sync commands
 - Verification: 224/224 regions match the design reference at 0 differing pixels
 
@@ -73,7 +73,7 @@ Before the source was opened, development happened in a private repository, `kir
 
 - v8 Task 16, Phase 4 (4a: kira-app PR #42; 4b): lines routed by the design reference's 0 / 45 / 90° rules (combo A plus boundary joins; where lines cross, the lower one's straight run gets a gap, a bridge), each station's refs folded into a character budget, the gold-leaf "you are here" with its ripple; the graph region matches the reference at 0 differing pixels
 
-## [2026-07-30] — T15f Motion P0: stack and animation claims corrected
+## [2026-07-30] — T15f Motion: stack and animation claims corrected
 
 ### Changed
 
@@ -83,8 +83,8 @@ Before the source was opened, development happened in a private repository, `kir
 
 ### Technical detail (CHANGELOG-only, not in README)
 
-- T15f P0 (kira-app PR #36): `@keyframes kira-fade-in` (the project's first keyframes) + 200ms tab panel entry fade with a 3px rise + 100ms hover on FileItem/PRItem. Motion direction settled on restrained and frequency-tiered — 100-120ms for high-frequency interaction, 200-300ms for low-frequency state changes, `opacity` and `transform` only (GPU-composited), no scale
-- A three-way parallel review caught a silent defect: a bare `transition-colors` falls back to `--default-transition-timing-function`, and Tailwind sets that value to the exact same curve as `--ease-in-out` — so all three hover sites were running ease-in-out, contradicting the stated ease-out direction. Explicit `ease-out` added, and the trap is now recorded in `CLAUDE.md` so it cannot recur silently
+- T15f (kira-app PR #36): `@keyframes kira-fade-in` (the project's first keyframes) + 200ms tab panel entry fade with a 3px rise + 100ms hover on FileItem/PRItem. Motion direction settled on restrained and frequency-tiered — 100-120ms for high-frequency interaction, 200-300ms for low-frequency state changes, `opacity` and `transform` only (GPU-composited), no scale
+- A quality check caught a silent defect: a bare `transition-colors` falls back to `--default-transition-timing-function`, and Tailwind sets that value to the exact same curve as `--ease-in-out` — so all three hover sites were running ease-in-out, contradicting the stated ease-out direction. Explicit `ease-out` added, and the trap is now recorded in `CLAUDE.md` so it cannot recur silently
 - This pass also backfills the 2026-05-21 entry that was missed at the time (see below)
 
 ## [2026-06-08b] — T15 visual polish (a–d): graph redesign + dual-theme parity
@@ -97,7 +97,7 @@ Before the source was opened, development happened in a private repository, `kir
 ### Technical detail (CHANGELOG-only, not in README)
 
 - T15a Rhythm Pass (kira-app PR #29): Button component + badge semantic tokens + row height unification
-- T15b Graph Craft (kira-app PR #31, 5 review findings): bullseye node shape + pill ref labels + bezier 40% + diff overflow scroll + flex min-w-0 layout fix + memo comparator stale-render fix + BranchRef is_remote
+- T15b Graph Craft (kira-app PR #31, 5 fixes): bullseye node shape + pill ref labels + bezier 40% + diff overflow scroll + flex min-w-0 layout fix + memo comparator stale-render fix + BranchRef is_remote
 - T15c State Design core (kira-app PR #30): Skeleton/EmptyState/ErrorBanner + cn() utility
 - T15d Theme Parity (kira-app PR #32): 8 graph-specific CSS tokens, paper theme dark-badge-on-light-page strategy, merge subject textMuted → textTertiary
 

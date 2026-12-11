@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""5b step 7：把基準的示範 diff 逐字抄進 app 的 fidelity fixture（src/dev/fidelity/diffs.ts）。
+"""5b：把基準的示範 diff 逐字抄進 app 的 fidelity fixture（src/dev/fidelity/diffs.ts）。
 抄的是原始碼文字（含跳脫序列），只補 TypeScript 型別、縮排少兩格；資料格式由 diffs.ts 的 fromRef() 轉成 DiffFile。
 手抄會抄錯、工具參數裡的跳脫序列也會被換成原始字元，所以用腳本。一次性的移植，不是同步工具：基準的示範 diff
 之後改了，重跑這支、看 diff、再跑 D1。用法：python3 port_ref_diffs.py

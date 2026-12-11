@@ -4,7 +4,7 @@
 用法：vite 跑在 1420（npx vite --port 1420 --strictPort）→ python3 mockup/tools/alias_probe.py
 fidelity 入口亮暗各開一次，量：
   1. 別名：每個舊 --color-* 的計算顏色 = 別名表指定的 v8 變數的計算顏色（data-line 主幹 / 緑青各一次）。
-     預期值照 .claude/pi-plans/v8-phase3-aliases.md 另抄一份（EXPECTED），不讀 index.css——index.css 抄錯
+     預期值照別名表另抄一份（EXPECTED），不讀 index.css——index.css 抄錯
      才抓得到；變數無效時 color 會繼承哨兵值 rgb(1, 2, 3)，所以指到不存在的變數也抓得到
   2. 對比：別名表「對比量測範圍」29 組，用 canvas 取實際繪出的 sRGB（半透明照 ground → sheet → 該面疊）算 WCAG
   3. overscroll：root 與所有捲動元素的 overscroll-behavior 計算值（root 必須 none）

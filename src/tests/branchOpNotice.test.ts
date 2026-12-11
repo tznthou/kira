@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { branchOpNotice } from "@/components/BranchList/branchOpNotice";
 
-// 分支操作失敗的文案 = 0b P5 規格 §3 的表（粗體結論 + 一句下一步）；表外的碼、或碼對不上操作，只寫結論
+// 分支操作失敗的文案 = 一張表（粗體結論 + 一句下一步）；表外的碼、或碼對不上操作，只寫結論
 describe("branchOpNotice", () => {
   it.each([
     ["checkout", "DIRTY_TREE", "Checkout failed.", "Commit or stash first."],

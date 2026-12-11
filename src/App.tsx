@@ -51,7 +51,7 @@ function App() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
   // Monotonic counter：連點 recent A → B 時 A 慢回覆的 getGraph 不能覆蓋 B 的
-  // graphData（Codex 審查發現：repo state 與 graph data 的競態窗口）。
+  // graphData（repo state 與 graph data 的競態窗口）。
   const openRequestIdRef = useRef(0);
 
   // 關視窗時有傳輸在跑：等待提示、取消與確認自動關（只掛一次，不跟著 repoId）
@@ -313,7 +313,7 @@ function App() {
       }
       // 已有 refresh 進行中 → 丟棄這次，避免並發 handleRefresh 造成 graph/status/repoInfo
       // out-of-order 覆蓋（這些 slice 無 epoch guard）。git status/graph 讀當下狀態，累積
-      // 變更會在下次 event / focus 補刷時反映，不會永久 stale（並發審查發現）。
+      // 變更會在下次 event / focus 補刷時反映，不會永久 stale。
       if (useRepoStore.getState().refreshing) return;
       void handleRefresh();
     })
@@ -385,7 +385,7 @@ function App() {
     }
   }, [graphData]);
 
-  // v8 強調色跟著你所在的路線（路線規則 §6.1）：寫到 html[data-line]，v8.css 的 --line 系列跟著換。
+  // v8 強調色跟著你所在的路線：寫到 html[data-line]，v8.css 的 --line 系列跟著換。
   // 開 repo / checkout / refresh 都會換 graphData；換 repo 時 graphData 先清空再載入，載入空檔
   // 沿用前一條線，不閃回主幹。沒開 repo 是主幹（index.html 的初始值，首繪就對）；路線算不出來也是。
   const accent = !graphData ? null : (routes?.accent ?? "trunk");
@@ -509,7 +509,7 @@ function App() {
       {view}
       {cloneModalNode}
       {/* device code 對話框在 root（同 clone）：放在站牌裡會落在整條拖曳區上，code 與網址選不了字。
-          已登入就不畫（舊 LoginButton 的 gate，3b 安全 O1）：開 device flow 的途中開機查詢先回來說已登入時，
+          已登入就不畫（舊 LoginButton 的 gate）：開 device flow 的途中開機查詢先回來說已登入時，
           對話框不該出現 */}
       {deviceFlow !== null && !isAuthenticated && <DeviceCodeModal flow={deviceFlow} />}
     </>

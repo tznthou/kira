@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { transportErrorNotice } from "@/lib/tauri";
 
-// v8 0b §3 的文案表：粗體結論 + 一句下一步；Publish 時把 Push 換成 Publish
+// v8 的文案表：粗體結論 + 一句下一步；Publish 時把 Push 換成 Publish
 describe("transportErrorNotice", () => {
   const n = (verb: "Push" | "Publish" | "Pull", code: unknown) => transportErrorNotice(verb, code);
 

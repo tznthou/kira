@@ -1,10 +1,10 @@
-// diff 上色器的驗收（5b 第 0 步）：從基準抽出 highlight 區塊（esc + 語言表 + langOf + highlight，同步腳本抽的同一段），
+// diff 上色器的驗收（5b）：從基準抽出 highlight 區塊（esc + 語言表 + langOf + highlight，同步腳本抽的同一段），
 // 用語料 src/tests/fixtures/highlight-corpus.js 在兩個引擎上跑：Node（V8）與 WebKit（wk-shot，系統 WKWebView = app 的引擎）。
 // 兩邊都全 PASS 才 exit 0。
 // 用法：node hl_probe.mjs [檔案]（預設 mockup/v8-kirazuri-lines-sys.html，不改任何檔）。app 的副本 src/lib/v8-highlight.js
 //       也帶著同樣的標記，可以直接當參數：證明 WebKit 跑的就是 app 出貨的那份
 // 為什麼要兩個引擎：JSC 跟 V8 的正規式實作不同（2026-10-11：「第一個分支是 lookbehind」在 JSC 配到的東西不一樣），只在 Node 過不算數。
-// 第一版只印出舊上色器的結果，證據記在計畫 v3.1 §0.2；5b step 2 起語料搬進 repo，vitest 拿 app 的副本跑同一個檔
+// 第一版只印出舊上色器的結果；5b 起語料搬進 repo，vitest 拿 app 的副本跑同一個檔
 // （vitest 是 V8 不是 JSC，WebKit 這一關照跑、取代不了）。
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";

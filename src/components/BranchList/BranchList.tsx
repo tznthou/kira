@@ -35,7 +35,7 @@ const rowButton = (list: HTMLElement | null, name: string) =>
  * 側欄的分支清單（v8 基準 `renderBranches`，Phase 5 5a）：本機在前、遠端在後，各自依名稱排（同 graph 的
  * `byName`，後端不排）；圓標照路線圖（`legendRoundel`，graph 還沒回來是骨架圓點）；目前分支的 ↑↓ 跟工具列
  * 同源（aheadBehind），其他本機分支灰字（branchStats）。點列 checkout、× 刪除，舊的 Safe / Force 對話框照用
- * （P6 換）。忙碌時（refresh / commit / push / pull，含 watcher 的背景 refresh）列不變淡，aria-disabled +
+ * （Phase 6 換）。忙碌時（refresh / commit / push / pull，含 watcher 的背景 refresh）列不變淡，aria-disabled +
  * title 說原因。detached HEAD 不畫虛擬列：站牌已經寫了。
  *
  * 分支操作失敗：checkout / 刪除關掉對話框、站牌提示、× 後焦點回那一列；建立失敗留在對話框裡。
@@ -137,7 +137,7 @@ export function BranchList({ routes, head }: { routes: RouteMap | null; head: He
     // 第二次的結果又會因為對話框已經被第一次關掉而沒有地方說
     if (running.current !== 0 && running.current === myDialog) return;
     const stillOurs = () => useRepoStore.getState().repoId === myRepo && activeDialog.current === myDialog;
-    // 按了才失敗的操作：開始時清掉站牌上的提示（殼層規則延伸，0b P5 §3.1）
+    // 按了才失敗的操作：開始時清掉站牌上的提示（殼層規則延伸）
     useNoticeStore.getState().clear();
     setCreateError(null);
     running.current = myDialog;

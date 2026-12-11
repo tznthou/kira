@@ -15,7 +15,7 @@ interface StagingAreaProps {
 
 type StageOp = "stage" | "unstage" | "stage-all" | "unstage-all";
 
-/** 按了才失敗 → 站牌提示（0b P5 規格 §3）：只有結論 */
+/** 按了才失敗 → 站牌提示：只有結論 */
 const STAGE_FAILED: Record<StageOp, string> = {
   stage: "Stage failed.",
   unstage: "Unstage failed.",
@@ -59,9 +59,9 @@ function FileName({ path }: { path: string }) {
 }
 
 /**
- * Changes 分頁（Phase 5 5c step 5–7，照基準 renderStaging）：衝突區段 / Staged / Unstaged 兩個 `.files` 清單 +
- * commit 表單。status 還沒讀到畫骨架（C1）；讀不到時清單藏起來、`.pane-empty` 一行錯誤 + Retry；
- * 按了才失敗的（stage / unstage / 全部 / commit）進站牌提示、× 後焦點回那顆按鈕（0b P5 §3）。
+ * Changes 分頁（Phase 5 5c，照基準 renderStaging）：衝突區段 / Staged / Unstaged 兩個 `.files` 清單 +
+ * commit 表單。status 還沒讀到畫骨架；讀不到時清單藏起來、`.pane-empty` 一行錯誤 + Retry；
+ * 按了才失敗的（stage / unstage / 全部 / commit）進站牌提示、× 後焦點回那顆按鈕。
  * 開 repo 時的第一次讀在 App 的 applyOpenResult（跟 graph 並行）；這裡只在使用者操作之後重讀
  */
 export function StagingArea({ repoId, onCommitSuccess }: StagingAreaProps) {
@@ -128,7 +128,7 @@ export function StagingArea({ repoId, onCommitSuccess }: StagingAreaProps) {
       (b) => b.dataset.path === path && b.dataset.op === op,
     ) ?? null;
 
-  // 按了才失敗：開始時清掉站牌上的提示（0b P5 §3.1），失敗進站牌、× 後焦點回那顆按鈕；換了 repo 就都不做
+  // 按了才失敗：開始時清掉站牌上的提示，失敗進站牌、× 後焦點回那顆按鈕；換了 repo 就都不做
   const runStageOp = async (op: StageOp, call: () => Promise<unknown>, from: () => HTMLElement | null) => {
     const myRepo = repoId;
     const bulk = op === "stage-all" || op === "unstage-all";

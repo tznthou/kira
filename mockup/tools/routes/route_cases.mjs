@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// 0b P4 走線的第二份實作與量測：computeRoutes 的欄位 + 走線規則 → 每條軌道的折線（基準 edges() 之外，照規格文字另寫一份），
-// 量規則碰到的情況。規則預設 = 組合 A + 列界匯流（v8-0b-graph-states.md §2.3.2，子超 2026-10-08 定）；
-// --rules a1 = 實驗室比較時的組合 A（沒有列界匯流）；--rules old = 定案前的基準規則（對照組）。
+// 0b 走線的第二份實作與量測：computeRoutes 的欄位 + 走線規則 → 每條軌道的折線（基準 edges() 之外，照規格文字另寫一份），
+// 量規則碰到的情況。規則預設 = 組合 A + 列界匯流（2026-10-08 定）；
+// --rules a1 = 實驗室比較時的組合 A（沒有列界匯流）；--rules old = 舊的基準規則（對照組）。
 // 量：往回折 / 交叉 = 橋（斜線或列界水平線穿過別條線的直段，含反向 merge 在空隙裡的直段）/ 擦站（< 9px）/ 同欄直段重疊（健全性）/
 //     不同軌道共線重疊（同一站同一側的連接線共用的一段 = 刻意，與其他）/ 反向 merge（parent 那欄有直線從上方進站）
 // 輸入：repo 名 → mockup/fidelity-out/route-dumps/dump-<repo>.json（先跑 dump.sh）；state:<名> → state_routes.mjs 的示範資料
@@ -70,7 +70,7 @@ export function route(graph, rules = "a") {
     // 規則 2：跨 3 欄以上或 dx > dy → Z
     return make(k === 0 ? zFork(x1, y1, x2, y2, side) : zMerge(x1, y1, x2, y2, side), "z");
   });
-  // 規則 5 列界匯流（子超 2026-10-08 定）：一站的某一側只要有連接線沿列界進站（最後一段 = 列界到站心的 17px 45°），
+  // 列界匯流（2026-10-08 定）：一站的某一側只要有連接線沿列界進站（最後一段 = 列界到站心的 17px 45°），
   // 同一側照舊 45° 進站的也併進那條列界：跨 2 欄的改走 Z，跨 1 欄的走迷你 Z（沿自己那欄直下到列界、沿列界 3px、接同一段 45°）。
   // 出站對稱（一側有沿列界出站的：2 欄的 merge 改走 Z，1 欄的先接同一段 45°、沿列界 3px、再直下）。
   // 不會連鎖：2 欄改成的 Z 走的是同一條列界，另一端（fork 的子站、merge 的 parent）是直進直出
@@ -167,7 +167,7 @@ export function measure({ tracks, stations }) {
   const other = overlaps.filter((o) => !o.key.startsWith("v") && !shared.includes(o));
   // 貼近：不同軌道的兩段沒有碰到（不是交叉、不是匯流的接點、不是共線），中心線卻不到 5px（線寬 3.25，邊緣間隙 < 1.75px）。
   // 上面幾項都量不到這種「擠在一起」：例如跨 3 欄的 Z 沿列界進站，從 1 欄外 45° 進同一站的那條轉角在列界上方 3px。
-  // 最近的兩點只要有一點落在對方那條線上（別的段），就是接上了：兩條在那裡有橋 = 橋邊的轉角（子超 2026-10-08 接受，
+  // 最近的兩點只要有一點落在對方那條線上（別的段），就是接上了：兩條在那裡有橋 = 橋邊的轉角（2026-10-08 接受，
   // 下層那條在那裡已經挖洞，實際碰不到），沒有橋 = T 型匯流（迷你 Z 的接點），都不算貼近
   const polyDist = (pt, i) => Math.min(...tracks[i].pts.slice(1).map((b, k) => pointSeg(pt, tracks[i].pts[k], b)));
   const bridgedNear = (i, j, pt) => crossings.some((c) => ((c.upper === i && c.lower === j) || (c.upper === j && c.lower === i)) && Math.hypot(c.x - pt[0], c.y - pt[1]) < NEAR);

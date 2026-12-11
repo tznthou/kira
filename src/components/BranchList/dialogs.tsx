@@ -239,7 +239,7 @@ export function CreateBranchDialog({
         disabled={busy}
         className="w-full px-3 py-1.5 text-sm rounded border border-border bg-surface-2 focus:outline-none focus:border-accent disabled:opacity-50"
       />
-      {/* 失敗留在對話框裡：站牌的提示會被遮罩蓋住。樣式 P6 換 */}
+      {/* 失敗留在對話框裡：站牌的提示會被遮罩蓋住。樣式 Phase 6 換 */}
       {error && (
         <p role="alert" className="text-danger-fg text-sm">
           <b>{error.title}</b>

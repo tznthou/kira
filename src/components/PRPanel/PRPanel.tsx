@@ -23,7 +23,7 @@ type DiffState = { kind: "loading" } | { kind: "ok"; diff: DiffResult } | { kind
 const errorCode = (err: unknown) =>
   typeof err === "object" && err !== null && "code" in err ? String((err as { code: unknown }).code) : "";
 
-// 清單讀不到時畫什麼（0b P5 §1.4）。後端先問 origin 是不是 github.com、再讀 token：沒有 remote 時就算未登入也是
+// 清單讀不到時畫什麼。後端先問 origin 是不是 github.com、再讀 token：沒有 remote 時就算未登入也是
 // 「非 GitHub」。未登入與非 GitHub 是狀態不是失敗，不記 console；rate limit 與其他失敗只記錯誤碼
 function listFailure(err: unknown): ListState {
   const code = errorCode(err);
@@ -34,7 +34,7 @@ function listFailure(err: unknown): ListState {
       return { kind: "not-github" };
     case "RATE_LIMITED":
       console.error("[kira] getPRs failed:", code);
-      // 重置時刻寫成時鐘時間，畫面停著也不會過期（0b §3.1；reset_at 是 step 1 加的）
+      // 重置時刻寫成時鐘時間，畫面停著也不會過期
       return { kind: "rate", hint: resetHint((err as { reset_at?: number | null }).reset_at, Date.now()) };
     default:
       console.error("[kira] getPRs failed:", code || "unknown");
@@ -117,10 +117,10 @@ const SK_PR: readonly [number, number][] = [
 ];
 
 /**
- * Pull Requests 分頁（Phase 5 5c step 8，照基準 renderPRs / prBody）。清單來自 GitHub API，不在 repoStore 那批
+ * Pull Requests 分頁（Phase 5 5c，照基準 renderPRs / prBody）。清單來自 GitHub API，不在 repoStore 那批
  * refresh 裡：開 repo、使用者按 Refresh（refreshToken）、登入成功（未登入 → 已登入；AUTH_FAILED 的 reset 是反方向，
- * 不重抓）才讀；watcher 不碰它（§4）。登出 → 區內回到 Connect GitHub（沒有 GitHub remote 的照舊）。
- * 展開一筆讀它的檔（全部，D11），用 diff 區的檔案元件與條；太大（GitHub 的 406 或 Kira 的 1 MB）是事實不是失敗：
+ * 不重抓）才讀；watcher 不碰它。登出 → 區內回到 Connect GitHub（沒有 GitHub remote 的照舊）。
+ * 展開一筆讀它的檔（全部），用 diff 區的檔案元件與條；太大（GitHub 的 406 或 Kira 的 1 MB）是事實不是失敗：
  * 一條、沒有 Retry。Retry 之後焦點：清單 → 這一格（tabpanel）、檔案 → 那筆 PR 的列；再失敗且焦點還在 →
  * 新的 Retry；中途移走不動。分頁藏起來時不卸載（PaneTabs 用 hidden）
  */

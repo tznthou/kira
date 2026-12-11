@@ -5,7 +5,7 @@ import { useRepoStore } from "@/stores/repoStore";
 import { useGraphStore } from "@/stores/graphStore";
 import { useAuthStore } from "@/stores/authStore";
 
-// device code 對話框只在未登入時畫（舊 LoginButton 的 gate，3b 安全 O1）：開 device flow 的途中登入了
+// device code 對話框只在未登入時畫（舊 LoginButton 的 gate）：開 device flow 的途中登入了
 // （開機查詢 keychain 的 token 這時才回來），對話框不該出現
 vi.mock("@/lib/tauri", async () => {
   const actual = await vi.importActual<typeof import("@/lib/tauri")>("@/lib/tauri");

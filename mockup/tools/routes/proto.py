@@ -2,12 +2,12 @@
 """Phase 2 路線語彙規則原型：與 src/lib/routeMap.ts 各自實作同一份規則，拿真 repo 交叉驗證。
 
 輸入：真後端 dump（fidelity_dump）裡的 graph，也就是 computeRoutes 吃的同一份 GraphData，不另外讀 repo；先跑 dump.sh。
-規則：草稿 kira/.claude/pi-plans/v8-phase2-route-rules.md §3–§6（定稿；本檔與草稿不一致時以草稿為準）。
+規則：路線語彙規則的草稿（定稿；本檔與草稿不一致時以草稿為準）。
       正規式的空白類別、字串排序照 JS 的語意寫死（JS 空白類別、UTF-16 比較），兩邊才可能逐 commit 相同。
-用法：python3 proto.py [repo…]          摘要（草稿 §3–§6 的數字）＋穩定性實驗
+用法：python3 proto.py [repo…]          摘要（草稿裡的數字）＋穩定性實驗
       python3 proto.py --json <repo|->   逐 commit / 逐線的指派，印到 stdout（compare_ts.mjs 用；`-` = 從 stdin 讀 GraphData）
       letters.py / stability.py / review_checks.py（草稿佐證）
-merge 訊息格式只收四個 repo 裡實際出現或 git 預設的格式（Bitbucket「Merged in」已依審查拿掉）
+merge 訊息格式只收四個 repo 裡實際出現或 git 預設的格式（Bitbucket「Merged in」因此拿掉）
 """
 import json
 import re

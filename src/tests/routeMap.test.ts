@@ -799,7 +799,7 @@ describe("computeRoutes trunk", () => {
   });
 
   it("test_routeMap_orphanBesideTheRemoteDefault_usesItsPreferredColour", () => {
-    // origin/HEAD 指向 master：主幹是 master，orphan 照決策 D 用自己的偏好色
+    // origin/HEAD 指向 master：主幹是 master，orphan 用自己的偏好色
     const { routes, line } = routesOf({
       commits: [["m1", []]],
       local: { master: ["m1", "origin/master"] },

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-// 站牌上的失敗提示（v8 0b §3）：一次一則，佔站名與 youare 的位置，× 關掉或下一個使用者發起的
+// 站牌上的失敗提示：一次一則，佔站名與 youare 的位置，× 關掉或下一個使用者發起的
 // 殼層操作開始時清掉。獨立的狀態，不從各處的錯誤推導：
 // - 背景 refresh（watcher / focus）不清它：pull 不能 fast-forward 時 fetch 已更新追蹤 ref，
 //   watcher 隨即觸發 refresh，若跟著清，提示約 400ms 就不見了
@@ -56,7 +56,7 @@ export const useNoticeStore = create<NoticeState>((set) => ({
   clearUnlessWaiting: () => set((s) => (s.notice?.tone === "wait" ? s : { notice: null })),
 }));
 
-/** 等待提示的 tooltip 後半：站牌只寫會發生什麼，再關一次會怎樣放不下（1200 寬、Keep open 旁邊，子超 2026-10-23 定） */
+/** 等待提示的 tooltip 後半：站牌只寫會發生什麼，再關一次會怎樣放不下（1200 寬、Keep open 旁邊） */
 export const CLOSING_HINT = "Close the window again to quit now.";
 
 /** 關視窗時有傳輸在跑的等待提示。op = 等的是這個 repo 的哪一種；不知道（換過 repo、不只一個在跑）就是 null */
@@ -64,7 +64,7 @@ export function closingNotice(op: "push" | "pull" | null, closeId: number): Noti
   return { title: op ? `Closing after the ${op}.` : "Closing after the transfer.", tone: "wait", closeId };
 }
 
-/** 0b §3 的固定文案；push / pull 依錯誤碼的那幾句在 tauri.ts 的 transportErrorNotice。
+/** 殼層操作失敗的固定文案；push / pull 依錯誤碼的那幾句在 tauri.ts 的 transportErrorNotice。
  *  粗體結論 + 一句下一步，最長的要在 1200px、未登入的站牌裡放得下（notice-fit.js 實測） */
 export const SHELL_NOTICES = {
   refresh: { title: "Refresh failed.", from: "refresh" },

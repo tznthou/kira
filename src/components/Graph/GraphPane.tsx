@@ -128,7 +128,7 @@ export function GraphPane({ graph, routes, repoId }: { graph: GraphData | null; 
   const selectedOid = useGraphStore((s) => s.selectedCommit?.full_oid ?? null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
-  // 焦點最後停的那列：沒有選取時（Esc 之後）它留作 tab stop（計畫 §2.9）
+  // 焦點最後停的那列：沒有選取時（Esc 之後）它留作 tab stop
   const [focusOid, setFocusOid] = useState<string | null>(null);
   // 站牌：內容是哪一筆、顯示了沒；shownFor = 顯示中的那列（在同一列裡移動不重新計時，基準 tipFor）
   const [board, setBoard] = useState<{ oid: string; show: boolean } | null>(null);
@@ -255,7 +255,7 @@ export function GraphPane({ graph, routes, repoId }: { graph: GraphData | null; 
   // HEAD 換了（含同一個 commit 換分支）漣漪才重播
   const pulseKey = `${repoId} ${graph?.head.oid ?? ""} ${graph?.head.branch ?? ""}`;
   const gutter = geometry ? ({ "--gutter": `${geometry.gutter}px` } as CSSProperties) : undefined;
-  // HEAD 在分支上、但比載入的 commit 都舊（路線規則 §3）：detached 與 unborn 不算
+  // HEAD 在分支上、但比載入的 commit 都舊：detached 與 unborn 不算
   const head = graph?.head;
   const beyond =
     routes && head?.oid && head.branch !== null && !indexOf.has(head.oid)

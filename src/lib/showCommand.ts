@@ -1,6 +1,6 @@
 /**
  * 收合的檔在終端機怎麼看（收合的檔不能原地展開，格內給這行指令；照搬基準 `showCommand()`，
- * 規則與實測在 `.claude/pi-plans/v8-0b-panel-states.md` §3.1，git 2.55）：
+ * 實測用 git 2.55）：
  * - 跟 Kira 算 diff 一樣對第一個 parent：merge 加 `-m --first-parent`（直接 `git show` 對一邊原樣帶進來的檔
  *   一行都不印）；根 commit 與一個 parent 的照常
  * - oid 取 12 碼：7 碼在 kernel 那麼大的 repo 會 ambiguous

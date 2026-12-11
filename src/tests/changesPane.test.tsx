@@ -88,9 +88,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---- 畫面（Phase 5 5c step 5，基準 renderStaging）----
+// ---- 畫面（Phase 5 5c，基準 renderStaging）----
 describe("Changes pane: the reference's lists", () => {
-  // status 還沒讀到（C1）：計數不顯示、兩區骨架列、按鈕都停用
+  // status 還沒讀到：計數不顯示、兩區骨架列、按鈕都停用
   it("test_changes_statusUnread_drawsSkeletonsAndDisablesTheButtons", () => {
     setStatus(null);
     const { container } = renderPane();
@@ -136,7 +136,7 @@ describe("Changes pane: the reference's lists", () => {
     expect(button(container, "unstage-all").disabled).toBe(true);
   });
 
-  // 衝突（C3）：Staged 之上一個區段、一條說明、兩字徽章、沒有 stage 鈕；Commit 停用並說為什麼
+  // 衝突：Staged 之上一個區段、一條說明、兩字徽章、沒有 stage 鈕；Commit 停用並說為什麼
   it("test_changes_conflicts_sectionStripBadges_commitDisabled", () => {
     setStatus({
       staged: [{ path: "src/components/Graph/rowRefs.ts", status: "Modified" }],
@@ -176,7 +176,7 @@ describe("Changes pane: the reference's lists", () => {
     expect(container.querySelector("#conflicted .badge.C")?.textContent).toBe("UD");
   });
 
-  // unstaged 截斷（C4）：計數 5,000+、Unstaged 標題下一條、Stage all 停用並說為什麼
+  // unstaged 截斷：計數 5,000+、Unstaged 標題下一條、Stage all 停用並說為什麼
   it("test_changes_truncated_stripCountAndStageAllDisabled", () => {
     setStatus({ ...SOME, unstaged_truncated: true });
     const { container } = renderPane();
@@ -246,7 +246,7 @@ describe("Changes pane: the reference's lists", () => {
   });
 });
 
-// ---- 操作（step 6，0b P5 §3：按了才失敗 → 站牌提示、× 後焦點回那顆）----
+// ---- 操作（按了才失敗 → 站牌提示、× 後焦點回那顆）----
 describe("Changes pane: stage and commit, and what a failure does", () => {
   it("test_changes_stageClick_callsThenRereads", async () => {
     setStatus(SOME);
@@ -626,7 +626,7 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
     expect(container.querySelector("#commit-note")?.classList.contains("show")).toBe(false);
   });
 
-  // 「Committed <7 碼>」在 Commit 旁亮 2.4 秒（step 7，基準 commit-note）：字留著、只有 .show 退掉；再 commit 一次重新計時
+  // 「Committed <7 碼>」在 Commit 旁亮 2.4 秒（基準 commit-note）：字留著、只有 .show 退掉；再 commit 一次重新計時
   it("test_changes_commitSuccess_notesTheNewCommitFor2400ms", async () => {
     vi.useFakeTimers();
     const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));

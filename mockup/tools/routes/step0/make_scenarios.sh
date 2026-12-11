@@ -3,7 +3,7 @@
 # 唯讀驗證用，驗完整個 ~/Documents/phase2-step0-smoke/ 刪掉。
 # 用法：bash make_scenarios.sh [repos 目錄]
 #       cd probe && CARGO_TARGET_DIR=<mockup 以外的目錄> cargo run --offline -- <repos 目錄>
-# 2026-10-05 的結果在 results.txt；契約據此修正見 kira/.claude/pi-plans/v8-phase2-route-rules.md §10
+# 2026-10-05 的結果在 results.txt；契約已據此修正
 set -euo pipefail
 # fixture 放 ~/Documents（Finder 看得到），不放進 mockup/
 R="${1:-$HOME/Documents/phase2-step0-smoke/repos}"

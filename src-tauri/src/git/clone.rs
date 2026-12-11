@@ -29,7 +29,7 @@ const PLATFORM_NOISE: &[&str] = &[".DS_Store", "desktop.ini", ".localized", "Thu
 /// noise files (engine rm-noises before invoking RepoBuilder::clone).
 ///
 /// `pub(crate)` so the IPC layer can run this preflight synchronously before
-/// `git_clone_start` returns to the frontend (Codex review finding: fast
+/// `git_clone_start` returns to the frontend (fast
 /// terminal failures must be returned synchronously rather than racing the
 /// `clone:done` event against the `git_clone_start` promise resolve).
 pub(crate) fn dest_is_effectively_empty(dest: &Path) -> Result<bool> {

@@ -24,7 +24,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 const REPO = "AAAAAAAAAAAAAAAAAAAAA";
-// 讀不到 HEAD（HeadInfo 兩者皆 null；unborn 會帶分支名）→ 主幹（路線規則 §6.1）
+// 讀不到 HEAD（HeadInfo 兩者皆 null；unborn 會帶分支名）→ 主幹
 const TRUNK_GRAPH: GraphData = {
   commits: [],
   branches: [],

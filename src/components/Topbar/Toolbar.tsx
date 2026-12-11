@@ -5,7 +5,7 @@ import { useNoticeStore } from "@/stores/noticeStore";
 import { useShellBusy } from "@/hooks/useShellBusy";
 import { pushBranch, pullBranch, transportErrorNotice, type GitProgressEvent, type HeadInfo } from "@/lib/tauri";
 
-// v8 基準站牌的 Pull / Push / Refresh（0b §1–§2）。三顆要是 .tools 的直接子節點（間距靠 .tools 的
+// v8 基準站牌的 Pull / Push / Refresh。三顆要是 .tools 的直接子節點（間距靠 .tools 的
 // gap），所以回傳 fragment。停用的按鈕在 title 說原因，順序：忙碌 → unborn → 站牌與 repo 資訊的分支對不上 →
 // detached → 沒 remote → 未知 →（Pull）沒 upstream /（Push）沒東西可推。忙碌時三顆一起停，忙碌字樣寫在按下的那顆裡。
 interface ToolbarProps {
@@ -83,7 +83,7 @@ export function Toolbar({ repoId, unborn, head, onRefresh, onTransportDone }: To
 
   const hasUpstream = aheadBehind !== null && aheadBehind.has_upstream;
   // 計數照 upstream 算：有 upstream 且追蹤 ref 解析得到。upstream 有設定卻解析不到（被 prune）時計數
-  // 不可得：兩顆照常能按、不顯示計數（子超裁定 H；pull 會重新 fetch）
+  // 不可得：兩顆照常能按、不顯示計數（pull 會重新 fetch）
   const tracked = aheadBehind !== null && aheadBehind.has_upstream && aheadBehind.tracking_ref_exists;
   const ahead = tracked ? aheadBehind.ahead : 0;
   const behind = tracked ? aheadBehind.behind : 0;
@@ -92,7 +92,7 @@ export function Toolbar({ repoId, unborn, head, onRefresh, onTransportDone }: To
   const publish = aheadBehind !== null && !aheadBehind.has_upstream && !!branch && !!remote;
   // ⚑ 沒東西可推時 Push 停用——只在計數描述的就是 Push 要去的地方（同一個 remote 的同名分支）時成立。
   // upstream 在別處（fork：追蹤 upstream/main、Push 推 origin；從 origin/main 開的分支）時 ahead 0 不代表
-  // origin 那邊沒缺，Push 照常能按，計數同 main 照 upstream 顯示（子超裁定 I）
+  // origin 那邊沒缺，Push 照常能按，計數同 main 照 upstream 顯示
   const nothingToPush =
     tracked &&
     ahead === 0 &&

@@ -31,7 +31,7 @@ FLOWS = [
     ("menu-open", "state=account-menu"),
     ("static", "state=error-push"),
     ("static", "chrome=full"),
-    # Phase 0b P5：側欄 / 右欄 / diff
+    # Phase 0b：側欄 / 右欄 / diff
     ("beyond-checkout", ""),
     ("lodger-checkout", "state=lodger"),
     ("checkout-fail", "fail=refresh,checkout"),
@@ -58,7 +58,7 @@ FLOWS = [
     ("prs-states", "state=connecting&tab=prs"),
     ("pr-diff", "tab=prs"),
     ("pr-diff-retry", "state=pr-diff-error&tab=prs"),
-    # Phase 5 第 0 步（5c，子超 2026-10-12）：graph 回來前不畫 via、PR 展開的收合條、PR 太大
+    # Phase 5（5c，2026-10-12）：graph 回來前不畫 via、PR 展開的收合條、PR 太大
     ("pr-via-loading", "state=loading&tab=prs"),
     ("pr-diff-limits", "state=pr-diff-limits&tab=prs"),
     ("pr-diff-too-large", "state=pr-diff-too-large&tab=prs"),
@@ -71,17 +71,17 @@ FLOWS = [
     ("panel-static", "state=young"),
     ("panel-static", "state=diff-many"),
     ("panel-static", "state=diff-empty"),
-    # Phase 5 第 0 步（5a）：骨架圓點、分支清單讀不到、?on= 在 state 之後
+    # Phase 5（5a）：骨架圓點、分支清單讀不到、?on= 在 state 之後
     ("panel-static", "state=loading"),
     ("branches-retry", "state=branches-error"),
     ("branches-fail", "fail=branches"),
     ("on-after-state", "state=lodger&on=release/0.1"),
-    # Phase 5 第 0 步（5b）：hunk 標頭的函式名（B2）、依副檔名上色
+    # Phase 5（5b）：hunk 標頭的函式名、依副檔名上色
     ("diff-code", ""),
     ("diff-code-young", "state=young"),
     # 雙向控制字元標出來、不生效
     ("diff-bidi", "state=diff-bidi"),
-    # 5b step 7：?diffat=<路徑> 把 diff 捲到那個檔（比對截圖才拍得到第一屏以下）
+    # 5b：?diffat=<路徑> 把 diff 捲到那個檔（比對截圖才拍得到第一屏以下）
     ("diff-at", "state=diff-limits&diffat=src-tauri/capabilities/default.json"),
     # 關視窗時有傳輸在跑（2026-10-23）：等待色調與 Keep open、誰收掉它、Clone 對話框、提示疊在遮罩上、Esc
     ("closing", "state=closing"),

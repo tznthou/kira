@@ -3,7 +3,7 @@
 
 用法：python3 wheel_check.py [--ref 基準檔 | --url 網址] [--runs 3] [-q]     全部 PASS 才 exit 0
   --url 給 app 的 fidelity 入口（http://localhost:1420/fidelity.html，vite 要先跑著）
-由來（2026-10-12，5b 子超實機抓到）：.hunk-body 是橫向捲動容器，overscroll-behavior 兩軸都 none 時，游標停在
+由來（2026-10-12，5b 實機抓到）：.hunk-body 是橫向捲動容器，overscroll-behavior 兩軸都 none 時，游標停在
 有長行的 hunk 上，diff 區上下捲不動——觸控板手指一碰到（MayBegin）WebKit 就把整個手勢交給它、none 又不准往外傳；
 滑鼠滾輪則每一下都被 none 擋住。hunk 一高過 diff 區（幾百行的新檔），整片卡死到換選取為止。
 檢查（每項都是在 2026-10-12 的舊基準上先看紅的）：
@@ -14,7 +14,7 @@
 輸入：legacy（滑鼠滾輪）、trackpad（觸控板，含 MayBegin），各 --runs 次都要過。
 SKIP 只有一種：--url（app）時 APP_PENDING 裡的捲動區根本不在頁面上（5c 接上 ?tab=prs 之後是空的，pr 項真量）。捲動區在、
 卻量不到東西（例如某個狀態沒展開檔案）一律 ERROR；--ref（基準）上 PR 面板不在也是 ERROR。SKIP 會列在摘要與 -q 的輸出裡
-（第三輪審查 2026-10-12：原本兩種「找不到」同一個結束碼，scan 找不到要撐開的 hunk 也照印 PASS，-q 還把 SKIP 藏掉）。
+（2026-10-12：原本兩種「找不到」同一個結束碼，scan 找不到要撐開的 hunk 也照印 PASS，-q 還把 SKIP 藏掉）。
 不檢查：一行數萬字元的壓縮碼（diff-limits）——修前修後都時好時壞、原因未明（known-followups「捲動」）。
 """
 import argparse

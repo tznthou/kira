@@ -1,4 +1,4 @@
-// V12：基準側欄分支清單的內容（每列：目前 * / 本機 L 遠端 R、名稱、圓標、計數、標籤）
+// 基準側欄分支清單的內容（每列：目前 * / 本機 L 遠端 R、名稱、圓標、計數、標籤）
 (() => {
   const rows = [...document.querySelectorAll("#branch-list > li")].map((li) => {
     if (li.classList.contains("group-label")) return "[Remote]";

@@ -20,7 +20,7 @@ function pathHTML(path: string): string {
   return i < 0 ? escCode(path) : `<span class="dir">${escCode(path.slice(0, i + 1))}</span>${escCode(path.slice(i + 1))}`;
 }
 
-/** hunk 標頭：行數照後端（git 的數字），`@@` 後面接 libgit2 往上找到的函式名（B2，後端已清理） */
+/** hunk 標頭：行數照後端（git 的數字），`@@` 後面接 libgit2 往上找到的函式名（後端已清理） */
 const hunkHead = (h: DiffHunk) =>
   `@@ -${h.old_start},${h.old_lines} +${h.new_start},${h.new_lines} @@${h.context ? ` ${h.context}` : ""}`;
 
@@ -46,7 +46,7 @@ function linesHTML(lines: DiffLine[], lang: Lang | null): string {
 
 function Hunk({ hunk, lang }: { hunk: DiffHunk; lang: Lang | null }) {
   // 一個 hunk 的 HTML 算一次就好：hunk 物件來自同一份 state、身分穩定；App 重畫（切 tab、對話框、refresh）不該
-  // 把整個 diff 重新上色（審查：每行 146µs，上限內的 diff 一次要幾百 ms）
+  // 把整個 diff 重新上色（每行 146µs，上限內的 diff 一次要幾百 ms）
   const head = useMemo(() => escCode(hunkHead(hunk)), [hunk]);
   const body = useMemo(() => linesHTML(hunk.lines, lang), [hunk, lang]);
   return (
@@ -59,7 +59,7 @@ function Hunk({ hunk, lang }: { hunk: DiffHunk; lang: Lang | null }) {
   );
 }
 
-/** 檔的內容，依序：超過 10 MB → 二進位 → 收合（B1）→ 沒有文字變更 → hunks */
+/** 檔的內容，依序：超過 10 MB → 二進位 → 收合（顯示上限）→ 沒有文字變更 → hunks */
 function FileBody({ file, at }: { file: DiffFile; at: ShowAt | null }) {
   if (file.too_large) {
     return (
@@ -71,7 +71,7 @@ function FileBody({ file, at }: { file: DiffFile; at: ShowAt | null }) {
   if (file.binary) return <div className="dcell">Binary file</div>;
   if (file.omitted) {
     // 被顯示上限收合：自己就太大，或前面的檔把上限用完了。不能原地展開，本機 commit 給一行指令。
-    // 改名的檔不給：pathspec 只有新路徑時 git 配不出 rename，`git show … -- <新路徑>` 印的是整檔新增（審查實跑；
+    // 改名的檔不給：pathspec 只有新路徑時 git 配不出 rename，`git show … -- <新路徑>` 印的是整檔新增（實跑確認；
     // 正解是帶 old path，記已知後續）。基準 fileHTML() 同規則
     const { reason, lines, bytes } = file.omitted;
     const cmd = at && file.status !== "Renamed" ? showCommand(at.oid, at.parentCount, file.path) : null;

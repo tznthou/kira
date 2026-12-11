@@ -96,7 +96,7 @@ function minified(seed: number, n: number): string {
   return s.slice(0, n);
 }
 
-// the merge of #36 at the display limit (B1), files in path order as the backend sends them: two built bundles
+// the merge of #36 at the display limit, files in path order as the backend sends them: two built bundles
 // of one long line each use up most of the 256K characters, so the notes after them no longer fit (Total) while
 // the small files after the notes still do; the lock file is over 2,000 lines on its own (File). The film is over
 // 10 MB (libgit2 skips it), the icon is binary, the release script only changed its mode, and the capability

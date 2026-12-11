@@ -131,7 +131,7 @@ describe("FileDiff: what the file shows, in this order", () => {
     expect(draw(f).querySelector(".how")).toBeNull();
   });
 
-  // 改名的檔不給指令：pathspec 只有新路徑時 git 配不出 rename，`git show … -- <新路徑>` 印的是整檔新增（審查實跑）
+  // 改名的檔不給指令：pathspec 只有新路徑時 git 配不出 rename，`git show … -- <新路徑>` 印的是整檔新增
   it("test_fileDiff_omittedRenamedFile_hasNoCommand", () => {
     const f = file({ path: "dist/assets/index-b2c3d4.js", status: "Renamed", hunks: [], omitted: { reason: "File", lines: 5000, bytes: 200000 } });
     const cell = draw(f).querySelector(".dcell.warn");
@@ -195,7 +195,7 @@ describe("FileDiff: hunks", () => {
     expect(code?.textContent).toBe('"</code><img src=x onerror=alert(1)>"');
   });
 
-  // hunk 標頭的函式名也是 repo 的文字（B2）：跟路徑、行一樣只能是純文字
+  // hunk 標頭的函式名也是 repo 的文字：跟路徑、行一樣只能是純文字
   it("test_fileDiff_hunkHeadWithMarkup_isText", () => {
     const head = draw(file({ hunks: [hunk({ context: '<img src=x onerror="alert(1)">' })] })).querySelector(".hunk-head");
     expect(head?.querySelector("img")).toBeNull();
@@ -232,7 +232,7 @@ describe("FileDiff: hunks", () => {
 describe("FileDiff: rendering cost", () => {
   afterEach(() => cleanup());
 
-  // 審查：App 重畫（切 tab、對話框、refresh）時 props 沒變，不該把 hunk 的每一行重新上色一遍
+  // App 重畫（切 tab、對話框、refresh）時 props 沒變，不該把 hunk 的每一行重新上色一遍
   it("test_fileDiff_rerenderWithTheSameProps_doesNotColourAgain", () => {
     vi.mocked(highlight).mockClear();
     const f = file();

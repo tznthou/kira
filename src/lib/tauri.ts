@@ -292,7 +292,7 @@ export function commit(
   });
 }
 
-// commit 失敗 → 站牌提示的文案（v8 0b P5 §3）：只有身分缺失有下一步，其他只寫結論（同殼層）。
+// commit 失敗 → 站牌提示的文案：只有身分缺失有下一步，其他只寫結論（同殼層）。
 // 元件層不解碼錯誤碼，集中在這裡（CLAUDE.md「錯誤處理統一在 src/lib/tauri.ts」）
 export function commitNotice(err: unknown): { title: string; detail: string } {
   const code = (err as { code?: string } | null)?.code;
@@ -392,7 +392,7 @@ export function confirmClose(closeId: number): Promise<void> {
   return invoke<void>("app_close_now", { close_id: closeId });
 }
 
-// push / pull 失敗 → 站牌提示的文案（v8 0b §3）。verb 照按鈕上的字（沒有 upstream 時是 Publish）；
+// push / pull 失敗 → 站牌提示的文案。verb 照按鈕上的字（沒有 upstream 時是 Publish）；
 // 元件層不解碼錯誤碼（同 commitNotice）
 export function transportErrorNotice(
   verb: "Push" | "Publish" | "Pull",
@@ -642,7 +642,7 @@ export interface CloneErrorUI {
 //
 // 5min lock 過期專屬：INVALID_PATH 在 sync reject 階段最常見的觸發是 dest
 // 從 PendingCloneDestLock expire（5 min lifetime），UI 該引導 re-pick 而非
-// 怪罪 user。對應 plan v3 「5min lock 過期 UX」段。
+// 怪罪 user。
 export function mapCloneError(err: unknown): CloneErrorUI {
   const code =
     typeof err === "object" && err !== null && "code" in err

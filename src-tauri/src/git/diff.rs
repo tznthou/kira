@@ -728,7 +728,7 @@ mod tests {
         );
     }
 
-    // 另外兩種形狀也釘住（第二輪審查 2026-10-12：前面只釘了 `>`，`<` 與 `=` 只有前端 fixture 在猜）：
+    // 另外兩種形狀也釘住（前面只釘了 `>`，`<` 與 `=` 只有前端 fixture 在猜）：
     // 拿掉檔尾換行 → `+` 之後 `<`，行號沿用新側；兩側都沒有、最後一行是 context → `=`，兩側行號都沿用
     #[test]
     fn test_get_diff_no_newline_note_after_an_added_line_and_after_context() {
@@ -1339,7 +1339,7 @@ mod tests {
         assert_eq!(entry.conflict_type, ConflictType::DeletedByUs);
     }
 
-    // ---- hunk 標頭的函式名（Phase 5 B2）----
+    // ---- hunk 標頭的函式名（Phase 5）----
 
     /// 先 commit `before`，再把它改成 `after` commit，回第二個 commit 的第一個 hunk 的 context
     fn context_of_change(name: &str, before: &str, after: &str) -> String {

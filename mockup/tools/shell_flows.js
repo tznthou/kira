@@ -38,7 +38,7 @@
   const remotes = () => [...document.querySelectorAll("#branch-list .branch.remote .b-name")].map((s) => s.textContent);
   const key = (el, k) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
   const flow = new URLSearchParams(location.search).get("flow");
-  // Phase 0b P5 helpers: the legend by branch name, the panes by what they say
+  // Phase 0b helpers: the legend by branch name, the panes by what they say
   const branchBtn = (n) => document.querySelector(`#branch-list .branch-btn[data-branch="${CSS.escape(n)}"]`);
   const rdOf = (n) => branchBtn(n).querySelector(".rd");
   const rdLook = (el) => el.classList.contains("beyond") ? "dash" : el.classList.contains("lodge") ? "ring" : `${el.classList.contains("hollow") ? "hollow " : ""}${el.textContent}`;
@@ -231,7 +231,7 @@
       eq("alert role", $("notice").getAttribute("role"), "alert");
       ok("nothing below moves", getComputedStyle(document.querySelector(".app")).gridTemplateRows.split(" ").length === 3, "grid changed");
     }
-  // ---------------- Phase 0b P5: the sidebar, the right pane, the diff ----------------
+  // ---------------- Phase 0b: the sidebar, the right pane, the diff ----------------
   } else if (flow === "beyond-checkout") {
     // feat/t9d-watcher: its tip is older than the window, so it has no line on the map (decision C)
     eq("beyond the window: dashed roundel", rdLook(rdOf("feat/t9d-watcher")), "dash");
@@ -411,7 +411,7 @@
   } else if (flow === "prs-rate") {
     eq("rate limit: when to try again", text($("prs-state")), "GitHub's rate limit is used up. Try again after 14:32. Retry");
   } else if (flow === "prs-states") {
-    // the pane under the shell's and the graph's states (§1.4): ?state=<s>&tab=prs, the state is in the url
+    // the pane under the shell's and the graph's states: ?state=<s>&tab=prs, the state is in the url
     const s = new URLSearchParams(location.search).get("state");
     const want = { "no-remote": "No GitHub remote Pull requests come from origin on github.com.", empty: "No GitHub remote Pull requests come from origin on github.com.",
       // the backend asks whether origin is on GitHub before it reads the token
@@ -430,7 +430,7 @@
     eq("the list is there", document.querySelectorAll("#prs .pr").length, 3);
     eq("no via before the map", document.querySelectorAll("#prs .via").length, 0);
   } else if (flow === "pr-diff-limits") {
-    // ?state=pr-diff-limits&tab=prs: #38 also updates a lock file too large to show on its own (B1)
+    // ?state=pr-diff-limits&tab=prs: #38 also updates a lock file too large to show on its own
     const body = document.querySelector(".pr.open .pr-body");
     const strips = [...body.querySelectorAll(".strip")];
     eq("one strip counts what is kept back", strips.map(text).join(" | "), "1 of 3 files not shown. 1 too large.");
@@ -532,7 +532,7 @@
     ok("the file's header sits 12px under the top of the diff", top !== null && Math.abs(top - 12) < 1, top);
     ok("…so the diff is scrolled", d.scrollTop > 0, d.scrollTop);
   } else if (flow === "diff-code") {
-    // Phase 5 B2: a hunk header names the line above it, as libgit2 does; keywords are the file's language's
+    // Phase 5: a hunk header names the line above it, as libgit2 does; keywords are the file's language's
     run(300);
     eq("HEAD's hunk names the line above it (the fixture repository's)", hunkHeads().join(" | "),
       "@@ -13,5 +13,9 @@ export const HASH_COL_WIDTH = 60; | @@ -112,4 +112,9 @@ export function computeLayout(");

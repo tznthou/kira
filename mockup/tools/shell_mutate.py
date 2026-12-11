@@ -2,7 +2,7 @@
 """shell_flows 的把關力：把基準的殼層規則逐條改壞，流程測試必須變紅（killed）。
 
 用法：python3 shell_mutate.py [--only 編號,…]      全部 killed 才 exit 0；存活的變異 = 那條規則沒有流程在守
-變異檔寫在基準旁（同目錄），跑完即刪。0b P5 起每條變異可以只跑守它的流程（第四欄），其餘跑全部流程。
+變異檔寫在基準旁（同目錄），跑完即刪。0b 起每條變異可以只跑守它的流程（第四欄），其餘跑全部流程。
 """
 import argparse
 import sys
@@ -36,7 +36,7 @@ MUTANTS = [
      "updateAhead(); renderYouAre(); syncLine();\n      select(id);", "updateAhead(); syncLine();\n      select(id);"),
     ("detached 的強調色不跟 HEAD 那站",
      "shell.detached ? commits[indexOf().get(headId)].br : shell.unborn", 'shell.detached ? "main" : shell.unborn'),
-    # 0b P4（2026-10-08 子超定）
+    # 0b（2026-10-08 定）
     ("同一條線的 remote 不縮寫成 origin",
      "const label = r.owner ? r.n.slice(0, r.n.length - r.owner.n.length - 1) : cutName(r.n);", "const label = cutName(r.n);"),
     ("detached 的那站不掛 HEAD pill",
@@ -45,7 +45,7 @@ MUTANTS = [
      '  :root[data-chrome="full"] { --chrome-inset: 4px; }\n', ""),
     ("Publish 後側欄不加遠端分支",
      "        branches.push({ n: upstream, br: cur.br, remote: true });\n", ""),
-    # 0b P5（側欄 / 右欄 / diff）：第四欄 = 守這條的流程
+    # 0b（側欄 / 右欄 / diff）：第四欄 = 守這條的流程
     ("視窗外的分支不畫虛線圈",
      "    if (beyond) return", "    if (false) return", ["beyond-checkout"]),
     ("其他分支的 ↑↓ 不畫",
@@ -112,7 +112,7 @@ MUTANTS = [
      "${fullOid(c.id).slice(0, 12)} -- ${arg}", "${c.id} -- ${arg}", ["diff-limits"]),
     ("2,000 字元以上的行照樣上色",
      "const re = src.length > 2000 ? null : LANGS.get(lang);", "const re = LANGS.get(lang);", ["diff-limits"]),
-    # Phase 5 第 0 步（5b）：hunk 標頭的函式名、依副檔名上色（語言表本身由 hl_probe.mjs 的語料守）
+    # Phase 5（5b）：hunk 標頭的函式名、依副檔名上色（語言表本身由 hl_probe.mjs 的語料守）
     ("HEAD 的 hunk 標頭沒有函式名",
      'ctx: "export const HASH_COL_WIDTH = 60;"', 'ctx: ""', ["diff-code"]),
     ("hunk 標頭不畫函式名",
@@ -131,16 +131,16 @@ MUTANTS = [
     ("隔離字元不標", r"\u2066-\u2069\u200e\u200f\u061c\u2028\u2029]/g", r"\u200e\u200f\u061c\u2028\u2029]/g", ["diff-bidi"]),
     ("hunk 標頭的雙向字元不標", "${escCode(head)}", "${esc(head)}", ["diff-bidi"]),
     ("檔頭路徑的雙向字元不標", "${escCode(p.slice(i + 1))}`;", "${esc(p.slice(i + 1))}`;", ["diff-bidi"]),
-    # 5c 第 0 步起 diff 區與 PR 展開共用 limitStrips：兩邊的流程都要叫
+    # 5c 起 diff 區與 PR 展開共用 limitStrips：兩邊的流程都要叫
     ("收合的檔不數",
      '+ (kept.length ? strip(`${kept.length} of', '+ (false ? strip(`${kept.length} of', ["diff-limits", "pr-diff-limits"]),
-    # 5b 第 0 步追加（子超 2026-10-11 定）：git 的「\ No newline at end of file」是淡色註記行
+    # 5b 追加（2026-10-11 定）：git 的「\ No newline at end of file」是淡色註記行
     ("檔尾註記當一般的行畫",
      '        if (og === "\\\\") return `<div class="dl eof">', '        if (false) return `<div class="dl eof">', ["diff-limits"]),
     ("檔尾註記帶行號",
      '<div class="dl eof"><span class="ln"></span>', '<div class="dl eof"><span class="ln">${o}</span>', ["diff-limits"]),
     ("檔尾註記不是淡色", "  .dl.eof { color: var(--ink-3); }\n", "", ["diff-limits"]),
-    # 5b step 7：?diffat=<路徑> 把 diff 捲到那個檔（比對截圖用）
+    # 5b：?diffat=<路徑> 把 diff 捲到那個檔（比對截圖用）
     ("?diffat= 不捲",
      "      if (at) diffEl.scrollTop += at.getBoundingClientRect().top - diffEl.getBoundingClientRect().top - 12;\n", "",
      ["diff-at"]),
@@ -153,7 +153,7 @@ MUTANTS = [
      "|| !!busy || loading || unstagedCut;", "|| !!busy || loading;", ["panel-static"]),
     ("開 repo 時不說 upstream 未知",
      ': shell.unknown ? "Upstream status unknown — Refresh to retry" : null;', ": null;", ["panel-static"]),
-    # Phase 5 第 0 步（5a，2026-10-11）：骨架圓點、分支清單讀不到、?on= 在 state 之後
+    # Phase 5（5a，2026-10-11）：骨架圓點、分支清單讀不到、?on= 在 state 之後
     ("graph 還沒回來時側欄照畫圓標",
      "${walk.loading ? SK_ROUNDEL : roundel(", "${false ? SK_ROUNDEL : roundel(", ["panel-static"]),
     ("分支清單讀不到時照列舊清單",
@@ -180,7 +180,7 @@ MUTANTS = [
      '  const states = (q.get("state") || "").split(",").filter(Boolean);\n'
      '  if (q.get("on")) { checkout(q.get("on")); select(headId); }\n  states.forEach(applyState);\n'
      '  if (q.get("on")) q.delete("on");\n', ["on-after-state"]),
-    # Retry 成功後焦點留在重讀的那一區（子超 2026-10-11；按鈕被重畫掉，焦點原本會掉到 body）
+    # Retry 成功後焦點留在重讀的那一區（2026-10-11；按鈕被重畫掉，焦點原本會掉到 body）
     ("分支清單 Retry 後焦點掉了",
      ' $("branch-list").focus(); return; }', " return; }", ["branches-retry"]),
     ("Changes Retry 後焦點掉了",
@@ -191,11 +191,11 @@ MUTANTS = [
      ' document.querySelector(".pr.open .pr-row").focus(); return; }', " return; }", ["pr-diff-retry"]),
     ("diff Retry 後焦點掉了",
      " renderDiff(); diffEl.focus(); }", " renderDiff(); }", ["diff-retry"]),
-    # 5b 審查（2026-10-11）：行裡的裸 CR 經 innerHTML 會變 LF、多一列
+    # 5b（2026-10-11）：行裡的裸 CR 經 innerHTML 會變 LF、多一列
     ("esc 不把 CR 寫成字元參照",
      'replace(/[&<>"\\r]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", \'"\': "&quot;", "\\r": "&#13;" }[ch]))',
      'replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", \'"\': "&quot;" }[ch]))', ["diff-bidi"]),
-    # Phase 5 第 0 步（5c，子超 2026-10-12）：graph 回來前不畫 via、PR 展開的收合條、PR 太大（GitHub 406 / 1 MB）
+    # Phase 5（5c，2026-10-12）：graph 回來前不畫 via、PR 展開的收合條、PR 太大（GitHub 406 / 1 MB）
     ("graph 還沒回來時 PR 列照畫 via",
      "line = walk.loading ? null : lineOf(pr.head);", "line = lineOf(pr.head);", ["pr-via-loading"]),
     ("graph 回來後 PR 列也不畫 via",
@@ -239,7 +239,7 @@ MUTANTS = [
      ["clone-keeps-failure"]),
     ("Tab 碰不到 Keep open",
      '...(waiting() ? [$("notice-keep")] : []), ', "", ["closing-dialog"]),
-    # 動工清單第 1 條：照計畫字面「焦點不在對話框裡就不理 Esc」，焦點在頁面上（點過卡片的字或按鈕之後）時 Esc 會失效
+    # 照字面寫成「焦點不在對話框裡就不理 Esc」的話，焦點在頁面上（點過卡片的字或按鈕之後）時 Esc 會失效
     ("照字面：焦點不在對話框裡就不理 Esc",
      'if (document.activeElement && document.activeElement.closest("#notice")) return;',
      "if (!dialog.contains(document.activeElement)) return;", ["closing-dialog-esc"]),

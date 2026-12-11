@@ -1,6 +1,6 @@
 // fidelity 入口的 ?on= 與 ?state=：照基準的 checkout() / applyState()（mockup/v8-kirazuri-lines-sys.html），
 // 把 fixture 轉成「真後端在那個狀態下會回的資料」。只管資料；提示、帳號選單、連線中這類畫面狀態
-// 由入口在開機後設定（v8 Phase 3 計畫 step 7）。
+// 由入口在開機後設定。
 //
 // 基準只改它畫得到的東西：落後 / 分岔只改計數，不畫遠端多出來的 commit——3b 只比 topbar，這裡照做。
 // graph 的狀態（Phase 4）：線 / 欄 / 字母 / 顏色由 computeRoutes 算，資料與 mockup/tools/routes/state_routes.mjs
@@ -40,7 +40,7 @@ export interface FixtureData {
   /** 永不回應的指令：loading = graph 還沒回來、其餘已回來；opening = 剛開，什麼都還沒回來 */
   pending: string[];
   /** 預期的 IPC 錯誤：假後端讓這個指令回錯 times 次（後端的錯誤形狀）。走真實錯誤路徑的狀態會
-   *  console.error，入口拿這本帳對：對得上的不算錯，帳外的、沒用完的照樣 FAIL（Phase 5 5a step 10） */
+   *  console.error，入口拿這本帳對：對得上的不算錯，帳外的、沒用完的照樣 FAIL（Phase 5 5a） */
   failures: ExpectedFailure[];
   /** 各 commit 的 diff（短 oid → 檔）；沒有的依列序輪流借 diffRotation 的（同基準 renderDiff） */
   diffs: Record<string, DiffFile[]>;
@@ -65,7 +65,7 @@ export function diffOf(d: FixtureData, fullOid: string): DiffResult {
 
 export interface ExpectedFailure {
   cmd: string;
-  /** 後端錯誤的形狀；RATE_LIMITED 多帶 reset_at（5c step 1） */
+  /** 後端錯誤的形狀；RATE_LIMITED 多帶 reset_at（5c） */
   error: { code: string; message: string; reset_at?: number | null };
   times: number;
   /** app 在這條錯誤路徑不把錯誤物件交給 console.error 時，它印的那一行（入口拿來精確比對）。
@@ -227,7 +227,7 @@ function apply(d: FixtureData, state: string): void {
       return lodger(d);
     case "long-refs":
       return longRefs(d);
-    // ---- 側欄的狀態（Phase 5 5a，基準 0b P5 的 applyState） ----
+    // ---- 側欄的狀態（Phase 5 5a，基準的 applyState） ----
     case "opening":
       // 剛開：graph、分支、status、ahead/behind、PR 清單都還沒回來
       d.pending.push("git_get_graph", "git_list_branches", "git_get_status", "git_get_ahead_behind", "github_get_prs");
@@ -238,9 +238,9 @@ function apply(d: FixtureData, state: string): void {
       // 開 repo 時讀不到分支清單
       d.failures.push({ cmd: "git_list_branches", error: GIT_ERROR, times: 1 });
       return;
-    // ---- diff 區的狀態（Phase 5 5b，基準 0b P5 的 applyState） ----
+    // ---- diff 區的狀態（Phase 5 5b，基準的 applyState） ----
     case "diff-empty":
-      // 第一個 parent 跟它沒有差異的 commit（E2）
+      // 第一個 parent 跟它沒有差異的 commit
       d.diffs.dd9ba36 = [];
       d.select = "dd9ba36";
       return;
@@ -266,9 +266,9 @@ function apply(d: FixtureData, state: string): void {
       d.diffs["357dfda"] = bidiDiff();
       d.select = "357dfda";
       return;
-    // ---- 右欄的狀態（Phase 5 5c，基準 0b P5 的 applyState） ----
+    // ---- 右欄的狀態（Phase 5 5c，基準的 applyState） ----
     case "conflict":
-      // 終端機裡跑的 merge 停在三個檔上；乾淨合進來的已經在 staged（C3）
+      // 終端機裡跑的 merge 停在三個檔上；乾淨合進來的已經在 staged
       d.status = {
         staged: [
           { path: "src/components/Graph/rowRefs.ts", status: "Modified" },
@@ -284,7 +284,7 @@ function apply(d: FixtureData, state: string): void {
       };
       return;
     case "many-changes":
-      // node_modules 沒忽略：status 依路徑順序停在 5,000 個檔，src/ 的改動在它們之後（C4）
+      // node_modules 沒忽略：status 依路徑順序停在 5,000 個檔，src/ 的改動在它們之後
       d.status = {
         ...d.status,
         unstaged: byPath([
@@ -334,14 +334,14 @@ function apply(d: FixtureData, state: string): void {
       d.prDiffs[38] = [];
       return;
     case "pr-diff-limits":
-      // #38 也改了 lock 檔，單檔就超過顯示上限（B1）；路徑順序
+      // #38 也改了 lock 檔，單檔就超過顯示上限；路徑順序
       d.prDiffs[38] = [
         fromRef({ p: "package-lock.json", s: "M", omitted: { reason: "File", lines: 3412, bytes: 143566 }, hunks: [] }),
         ...d.prDiffs[38],
       ];
       return;
     case "pr-diff-too-large":
-      // 超過 GitHub 的上限（406 too_large）或 Kira 的 1 MB：一條、沒有 Retry、不記 console（D12）
+      // 超過 GitHub 的上限（406 too_large）或 Kira 的 1 MB：一條、沒有 Retry、不記 console
       d.failures.push({
         cmd: "github_get_pr_diff",
         error: { code: "PR_DIFF_TOO_LARGE", message: "pull request diff too large" },
@@ -501,7 +501,7 @@ function young(d: FixtureData): void {
   Object.assign(d.diffs, youngDiffs());
 }
 
-// 走線組合 A 的示範（v8-0b-graph-states.md §2.3.2）：repo fieldbook，與 origin 同步、歷史截斷
+// 走線組合 A 的示範：repo fieldbook，與 origin 同步、歷史截斷
 function routes(d: FixtureData): void {
   otherRepo(d, "fieldbook");
   d.repoInfo.remotes = ["origin"];
@@ -539,14 +539,14 @@ function routes(d: FixtureData): void {
   d.diffRotation = ["3fa2c71", "b6d0e94", "58c1a3f"];
 }
 
-// git switch -c feat/v8-graph 在 main 上：還沒有自己的 commit，HEAD 寄宿在主幹的站（決策 D）
+// git switch -c feat/v8-graph 在 main 上：還沒有自己的 commit，HEAD 寄宿在主幹的站
 function newBranch(d: FixtureData): void {
   d.graph.branches.push(local("feat/v8-graph", "dd9ba36", null));
   resync(d);
   checkout(d, "feat/v8-graph");
 }
 
-// 舊分支 feat/old：tip 比載入的 23 筆都舊（路線規則 §3，HEAD 在視窗外）
+// 舊分支 feat/old：tip 比載入的 23 筆都舊（HEAD 在視窗外）
 function headBeyond(d: FixtureData): void {
   d.graph.branches.push(local("feat/old", "0dd5eed"), remote("feat/old", "0dd5eed"));
   d.graph.truncated = true;

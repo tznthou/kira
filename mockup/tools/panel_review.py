@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Phase 0b P5 側欄 / 右欄 / diff 狀態審查材料：總覽對照圖（亮｜暗並排）+ Safari 用的索引頁。
+"""Phase 0b 側欄 / 右欄 / diff 狀態檢視材料：總覽對照圖（亮｜暗並排）+ Safari 用的索引頁。
 
 用法：python3 panel_review.py [--out DIR]   預設 ~/Documents/kira-v8-compare/panel-0b/<日期-時間>/
 每列 = 一個狀態，裁切該區（css px 框），@2x 縮半；要先操作的（點分支、按 Refresh）用 js 先做再拍。
-審查圖是子超的創作故事素材（2026-10-08）：每次重產寫進新的日期資料夾，已存在就拒絕，不覆蓋舊的。
+檢視圖也是創作故事的素材（2026-10-08）：每次重產寫進新的日期資料夾，已存在就拒絕，不覆蓋舊的。
 """
 import argparse
 import html

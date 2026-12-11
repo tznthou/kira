@@ -58,7 +58,7 @@
 
 ### 技術細節（不進 README，留 CHANGELOG 記錄）
 
-- 4b 的品質流水線（串聯式：Codex 審查 → 簡化 → 安全審查 → 最終驗證）加了三道上限：站牌的訊息最多 4 行（最小視窗的 graph 區只有 388px，4 行時任何一列的上方或下方都放得下）、進 DOM 的訊息最多 1000 個 UTF-16 單位（舊 graph 截在 50 字，v8 交給 CSS 之後，惡意 repo 的超長訊息會整段進 DOM）、橋的預算（搜尋量 2,000 萬 / 洞 5 萬，拿 git/git 1000 列的 18,331 個洞校準，實測捲動每格都在 50ms 內）
+- 4b 的品質流水線（串聯式：程式碼檢查 → 簡化 → 安全檢查 → 最終驗證）加了三道上限：站牌的訊息最多 4 行（最小視窗的 graph 區只有 388px，4 行時任何一列的上方或下方都放得下）、進 DOM 的訊息最多 1000 個 UTF-16 單位（舊 graph 截在 50 字，v8 交給 CSS 之後，惡意 repo 的超長訊息會整段進 DOM）、橋的預算（搜尋量 2,000 萬 / 洞 5 萬，拿 git/git 1000 列的 18,331 個洞校準，實測捲動每格都在 50ms 內）
 - 不在主執行緒跑的只有 GitHub 的網路指令、clone，以及開 repo / 選 clone 目的地的兩個對話框；本機的 git 指令（graph、diff、push / pull 等）都還是同步 command
 - 驗證：與設計基準逐像素比對，224/224 格 0 差異
 
@@ -73,7 +73,7 @@
 
 - v8 Task 16 Phase 4（4a：kira-app PR #42；4b）：走線照設計基準的 0 / 45 / 90° 規則（組合 A 加列界匯流，交叉處在下層直段挖洞成橋）、每站的 ref 依字元預算收合、金箔「你在這裡」與漣漪；graph 區與設計基準逐像素比對 0 差異
 
-## [2026-07-30] — T15f Motion P0，技術棧與動畫敘述校正
+## [2026-07-30] — T15f Motion，技術棧與動畫敘述校正
 
 ### 調整
 
@@ -83,8 +83,8 @@
 
 ### 技術細節（不進 README，留 CHANGELOG 記錄）
 
-- T15f P0（kira-app PR #36）：`@keyframes kira-fade-in`（專案第一個 keyframes）+ tab panel 200ms 進場 fade + 3px 上移 + FileItem/PRItem hover 100ms。調性定案「紙感克制 + 頻率分層」——高頻互動 100-120ms、低頻狀態變化 200-300ms、只動 `opacity` 與 `transform`（走 GPU compositing）、刻意不用 scale
-- 三路平行品質 review 抓到一條靜默錯誤：裸寫 `transition-colors` 會 fallback 到 `--default-transition-timing-function`，而 Tailwind 把該值設成與 `--ease-in-out` 完全相同的曲線——三處 hover 實際跑的是 ease-in-out，違反「曲線一律 ease-out」的定案。已補顯式 `ease-out`，並把這個陷阱寫進 `CLAUDE.md` 技術約束避免再犯
+- T15f（kira-app PR #36）：`@keyframes kira-fade-in`（專案第一個 keyframes）+ tab panel 200ms 進場 fade + 3px 上移 + FileItem/PRItem hover 100ms。調性定案「紙感克制 + 頻率分層」——高頻互動 100-120ms、低頻狀態變化 200-300ms、只動 `opacity` 與 `transform`（走 GPU compositing）、刻意不用 scale
+- 品質檢查抓到一條靜默錯誤：裸寫 `transition-colors` 會 fallback 到 `--default-transition-timing-function`，而 Tailwind 把該值設成與 `--ease-in-out` 完全相同的曲線——三處 hover 實際跑的是 ease-in-out，違反「曲線一律 ease-out」的定案。已補顯式 `ease-out`，並把這個陷阱寫進 `CLAUDE.md` 技術約束避免再犯
 - 本輪一併補記 2026-05-21 漏掉的「隨想」章節（見下方該條目）
 
 ## [2026-06-08b] — T15 視覺打磨（a–d），Graph 重繪 + 雙 theme 校準
@@ -97,7 +97,7 @@
 ### 技術細節（不進 README，留 CHANGELOG 記錄）
 
 - T15a Rhythm Pass（kira-app PR #29）：Button 元件 + badge semantic tokens + row height 統一
-- T15b Graph Craft（kira-app PR #31，審查修正 5 項）：bullseye node shape + pill ref labels + bezier 40% + diff overflow scroll + flex min-w-0 layout fix + memo comparator stale render fix + BranchRef is_remote
+- T15b Graph Craft（kira-app PR #31，修正 5 項）：bullseye node shape + pill ref labels + bezier 40% + diff overflow scroll + flex min-w-0 layout fix + memo comparator stale render fix + BranchRef is_remote
 - T15c State Design core（kira-app PR #30）：Skeleton/EmptyState/ErrorBanner + cn() utility
 - T15d Theme Parity（kira-app PR #32）：8 graph-specific CSS tokens，paper theme 深底淺字 badge 策略，merge subject textMuted→textTertiary
 

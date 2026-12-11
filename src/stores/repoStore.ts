@@ -31,7 +31,7 @@ interface RepoState {
   repoInfo: RepoInfo | null;
   // null = 還沒讀到（開 repo 時清空，Changes 畫骨架）——或，與 statusError 一起，讀不到
   workingTreeStatus: WorkingTreeStatus | null;
-  // status 讀不到（Phase 5 5c step 4）：開 repo、使用者操作後的重讀、Retry 失敗時 true，Changes
+  // status 讀不到（Phase 5c）：開 repo、使用者操作後的重讀、Retry 失敗時 true，Changes
   // 區畫一行錯誤 + Retry、Commit 停用；watcher / focus 的背景重讀失敗不設，留著舊清單
   statusError: boolean;
   // refreshStatus 的請求序號（每次讀領一個）與「上一次寫進畫面的是哪一次」：
@@ -195,7 +195,7 @@ export const useRepoStore = create<RepoStore>((set, get) => ({
       // 背景重讀失敗：手上有清單就留著、不顯示錯誤；使用者的讀還在飛也先留著，由它自己的結果決定（成功就
       // 寫進來，失敗就清掉）。使用者操作後的重讀、或還沒有清單也沒有人在等（開 repo）：清掉，Changes 說讀不到——
       // stage 成功但重讀失敗時，舊清單會說你剛 stage 的檔還沒 stage。失敗不進站牌：Refresh 的 Promise.all 裡它
-      // 自己吞掉（0b P5 §3.1）
+      // 自己吞掉
       if (source === "background" && (s.workingTreeStatus !== null || s.statusUserPendingId !== null)) return;
       // 只有使用者的失敗蓋寫入序：比它早發出的成功是使用者操作之前的畫面，不能回來蓋掉錯誤。背景的失敗不蓋——
       // 比它早發出、之後才到的使用者讀（Retry）仍是對的清單
@@ -338,7 +338,7 @@ export const useRepoStore = create<RepoStore>((set, get) => ({
     // Bump the epoch BEFORE the op so any in-flight refreshBranches /
     // refreshBranchStats settles started during the previous op are
     // invalidated by their own ownership guard. Also acts as the per-op
-    // identity for the serial fan-out below (Codex review finding).
+    // identity for the serial fan-out below.
     const myRequestId = get().branchOpRequestId + 1;
     set({ branchOpRequestId: myRequestId, refreshing: true, refreshSource: "user" });
     try {

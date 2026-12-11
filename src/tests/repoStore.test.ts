@@ -257,7 +257,7 @@ describe("repoStore.refreshBranches: a list that cannot be read", () => {
   });
 });
 
-// working tree 讀不到（Phase 5 5c step 4）：背景重讀失敗留著舊清單、不顯示；使用者操作後的重讀、或還
+// working tree 讀不到（Phase 5 5c）：背景重讀失敗留著舊清單、不顯示；使用者操作後的重讀、或還
 // 沒有清單時失敗 → 清掉、statusError（Changes 畫一行錯誤 + Retry）。請求序號：只有最新一次讀的結果（成功或失敗）會寫入
 describe("repoStore.refreshStatus: a status that cannot be read", () => {
   const DIRTY: WorkingTreeStatus = {
@@ -428,7 +428,7 @@ describe("repoStore.refreshStatus: a status that cannot be read", () => {
   });
 
   // Retry 在飛、背景重讀超車它、先失敗（手上沒有清單）：不替 Retry 決定，Retry 成功就寫進來（
-  // Gemini：失敗一律蓋寫入序會把它丟掉，畫面停在讀不到）
+  // 失敗一律蓋寫入序會把它丟掉，畫面停在讀不到）
   it("test_refreshStatus_retryOvertakenByABackgroundFailure_stillLandsItsSuccess", async () => {
     useRepoStore.setState({ repoId: REPO_A, statusError: true });
     const first = deferred<WorkingTreeStatus>();

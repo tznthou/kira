@@ -3,8 +3,8 @@
 
 用法：python3 badge_variants.py [metrics|shoot]   （shoot 輸出到 fidelity-out/badge-variants/）
 
-2026-10-05 審查紀錄：現況亮色標記底色對 sheet 只有 1.07–1.09:1，只剩字母看得見
-（子超：「不顯色」）。候選 A 加深色票 / B 實心 / C 描邊，子超選 C → 基準 `.badge`
+2026-10-05 的紀錄：現況亮色標記底色對 sheet 只有 1.07–1.09:1，只剩字母看得見
+（看起來「不顯色」）。候選 A 加深色票 / B 實心 / C 描邊，選了 C → 基準 `.badge`
 加 `box-shadow: inset 0 0 0 1px currentColor`，套用後與 C 變體逐像素 0 差異（亮暗皆然）。
 每個變體都明寫 box-shadow（none 或框線），所以基準改過之後重跑仍得到同一張比較圖。
 """

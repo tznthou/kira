@@ -172,7 +172,7 @@
   // quote before it was tried as the opening one: the same quadratic by another door)
   check("a string's escape crosses U+2028", highlight(`"a\\${LS}b`, "js"), `<span class="s">&quot;a\\${marker("2028", "LS")}b</span>`);
   check("…and a carriage return (written as its reference)", tokensOf(highlight(`"a\\${CR}b`, "js")), [`s:"a\\&#13;b`]);
-  // second review 2026-10-12 (three reviewers): a lone backslash at the end of the line is taken by the unclosed branch
+  // A lone backslash at the end of the line is taken by the unclosed branch
   // (the escape could not take it, and $ before it did not match, so every quote before it was tried again: quadratic on
   // JavaScriptCore); the string before it is coloured, as decision A says
   const TB = String.fromCharCode(92);

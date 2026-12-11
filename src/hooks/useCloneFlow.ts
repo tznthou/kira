@@ -13,7 +13,7 @@ import {
 } from "@/lib/tauri";
 import { useRepoStore } from "@/stores/repoStore";
 
-// State machine — 6 階段（plan v3 Section 5）：
+// State machine — 6 階段：
 //
 //   idle           User 輸入 URL/dest，尚未送 IPC。
 //   starting       已呼 cloneStart()，等 Promise resolve/reject。close 需先
@@ -319,7 +319,7 @@ export function useCloneFlow({ open, onOpened }: UseCloneFlowOptions): UseCloneF
     // replay" path as a first attempt. Without clearing the prior session's
     // refs, routeEvent would dispatch new clone_id events through the live
     // handlers but cloneIdRef.current still holds the old id — the events
-    // get matched against the wrong id and dropped (Codex review finding).
+    // get matched against the wrong id and dropped.
     resetSessionRefs();
     setState({ kind: "starting" });
 
@@ -355,7 +355,7 @@ export function useCloneFlow({ open, onOpened }: UseCloneFlowOptions): UseCloneF
         // 例外：buffer 已 replay terminal event 時跳過 — 否則 setState
         // cancelling 覆蓋剛入的 done-err / opening 狀態，後續 triggerCancel
         // 對 settled clone_id 拿 INVALID_CLONE_ID swallow，UI 永遠等不到
-        // 下一個 done（Codex 審查發現）。
+        // 下一個 done。
         const pendingClose = closeRequestedRef.current;
         closeRequestedRef.current = false;
         if (pendingClose && !replayedTerminal) {

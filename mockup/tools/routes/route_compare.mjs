@@ -64,7 +64,7 @@ for (const [params, state] of CASES) {
   say(diff.length === 0, `?${params || "(default)"} = route_cases state:${state} (${got.lines.length} lines, ${got.crossings.length} bridges on ${got.holes} lines)`);
   for (const d of diff.slice(0, 5)) console.log(`      ${d}`);
 }
-// 對照組：定案前的規則、沒有列界匯流（規則 5）的組合 A，都畫不出基準的 routes
+// 對照組：舊的基準規則、沒有列界匯流的組合 A，都畫不出基準的 routes
 for (const rules of ["old", "a1"]) {
   const diff = differences(shots.get("routes"), computed("routes", rules));
   say(diff.length > 0, `control: route_cases --rules ${rules} differs from ?state=routes (${diff.length} differences)`);

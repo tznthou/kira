@@ -85,7 +85,7 @@ describe("DiffViewer", () => {
     expect(mockedGetDiff).not.toHaveBeenCalled();
   });
 
-  // E9：空 repo 沒有站可選，不提鍵盤
+  // 空 repo 沒有站可選，不提鍵盤
   it("test_diffViewer_unborn_saysNothingToCompareWithoutKeys", () => {
     view(TEST_REPO_ID, true);
     expect(screen.getByText("Nothing to compare yet")).toBeTruthy();
@@ -99,7 +99,7 @@ describe("DiffViewer", () => {
     view();
     const skeleton = diffArea().querySelector(".skeleton");
     expect(skeleton?.getAttribute("aria-label")).toBe("Loading diff");
-    // 沒有 role 的 div 不會以那個名字進無障礙樹（審查：main 的 Skeleton 有 role=status，這裡換成 div 不能退步）
+    // 沒有 role 的 div 不會以那個名字進無障礙樹（main 的 Skeleton 有 role=status，這裡換成 div 不能退步）
     expect(skeleton?.getAttribute("role")).toBe("status");
     expect(skeleton?.getAttribute("aria-busy")).toBe("true");
     expect([...(skeleton?.querySelectorAll("i") ?? [])].map((i) => (i as HTMLElement).style.width)).toEqual([
@@ -203,7 +203,7 @@ describe("DiffViewer", () => {
     expect(alert.querySelector("button#diff-retry")?.textContent).toBe("Retry");
   });
 
-  // E2：這個 commit 沒有改任何檔
+  // 這個 commit 沒有改任何檔
   it("test_diffViewer_emptyFiles_saysNoFileChanges", async () => {
     mockedGetDiff.mockResolvedValue({ truncated: false, files: [] });
     resetStore(makeCommit("e".repeat(40)));
@@ -225,7 +225,7 @@ describe("DiffViewer", () => {
     );
   });
 
-  // ---- 條：檔數截斷（E3）與顯示上限收合的檔（E4） ----
+  // ---- 條：檔數截斷與顯示上限收合的檔 ----
 
   function omittedFile(path: string, reason: "File" | "Total", lines: number, bytes: number): DiffFile {
     return { path, status: "Modified", binary: false, too_large: false, hunks: [], omitted: { reason, lines, bytes } };
@@ -258,7 +258,7 @@ describe("DiffViewer", () => {
     await waitFor(() => expect(dpaths()).toEqual(result.files.map((f) => f.path)));
   }
 
-  // 審查：切換選取時上一站的檔立刻消失、換成骨架，不等新的結果（B1「選取換了先畫骨架、不留上一筆」）
+  // 切換選取時上一站的檔立刻消失、換成骨架，不等新的結果（選取換了先畫骨架、不留上一筆）
   it("test_diffViewer_newSelection_dropsThePreviousFilesForTheSkeleton", async () => {
     await drawDiff({ truncated: false, files: [shownFile("a.ts")] }, "a");
     mockedGetDiff.mockReturnValueOnce(new Promise<DiffResult>(() => {}));
@@ -272,7 +272,7 @@ describe("DiffViewer", () => {
     expect(strips()).toEqual(["Showing the first 2 files. This commit changes more."]);
   });
 
-  // 審查：App 重畫（切 tab、對話框、refresh）時 DiffViewer 的 props 沒變，畫著的 diff 不該整個重畫——行的上色
+  // App 重畫（切 tab、對話框、refresh）時 DiffViewer 的 props 沒變，畫著的 diff 不該整個重畫——行的上色
   // 由 Hunk 的 useMemo 擋，檔頭（路徑、hunk 標頭的 escCode）由 memo 的 FileDiff 擋，所以 `at` 要是同一個物件
   it("test_diffViewer_rerenderWithTheSameProps_doesNotDrawTheFilesAgain", async () => {
     mockedGetDiff.mockResolvedValue({ truncated: false, files: [shownFile("a.ts"), shownFile("b.ts")] });
@@ -323,7 +323,7 @@ describe("DiffViewer", () => {
     expect(strips()).toEqual(["Showing the first 1 files. This commit changes more.", "1 of 1 file not shown. 1 too large."]);
   });
 
-  // 超過 10 MB 與二進位不算收合（同 B1 的計數）
+  // 超過 10 MB 與二進位不算收合
   it("test_diffViewer_noOmittedFiles_noStrip", async () => {
     await drawDiff(
       {
@@ -420,7 +420,7 @@ describe("DiffViewer: Retry", () => {
     expect(document.activeElement).toBe(elsewhere);
   });
 
-  // 審查：成功那一路也一樣——讀取中把焦點移走，diff 畫出來時不搶回來
+  // 成功那一路也一樣——讀取中把焦點移走，diff 畫出來時不搶回來
   it("test_diffViewer_focusMovedAwayWhileReading_staysAwayWhenItLoads", async () => {
     const { container } = await failFirst();
     const elsewhere = document.createElement("button");
@@ -680,7 +680,7 @@ describe("DiffViewer: holding an arrow key", () => {
     expect(shown("next.ts")).toBe(true);
   });
 
-  // 回歸保護（審查）：X 讀不到 → Retry 還在讀 → 按住到 Y → Y 回來前按住回 X。這輪 Retry 在選取離開 X 時就結束，
+  // 回歸保護：X 讀不到 → Retry 還在讀 → 按住到 Y → Y 回來前按住回 X。這輪 Retry 在選取離開 X 時就結束，
   // 回到 X 的大 diff 照樣等放開（原本要等 Retry 的結果才清，但那個請求已被作廢、結果不會到，回到 X 被當成 Retry 立即畫）
   it("test_diffViewer_heldKeyBackToTheRetriedStation_stillWaits", async () => {
     mockedGetDiff
@@ -701,7 +701,7 @@ describe("DiffViewer: holding an arrow key", () => {
     expect(shown("big.ts")).toBe(true);
   });
 
-  // 審查：門檻算的是整個 diff 的行數，不是單檔——5 個檔各 70 行（350 行）也等放開
+  // 門檻算的是整個 diff 的行數，不是單檔——5 個檔各 70 行（350 行）也等放開
   it("test_diffViewer_autoRepeat_manyFilesOverTheLineThreshold_waits", async () => {
     const one = linesDiff("a.ts", 70).files[0];
     const files = Array.from({ length: 5 }, (_, i) => ({ ...one, path: `f${i}.ts` }));

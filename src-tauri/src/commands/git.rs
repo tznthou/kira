@@ -805,7 +805,7 @@ struct CloneDoneErr {
 /// - scheme == "https" (HTTPS only; SSH/git/file IPC-rejected)
 /// - userinfo (username / password) empty (prevent token landing in
 ///   `dest/.git/config` `[remote "origin"].url`)
-/// - no query / fragment (Codex review finding: `https://github.com/foo/bar?
+/// - no query / fragment (`https://github.com/foo/bar?
 ///   access_token=ghp_xxx` and `https://github.com/foo/bar#token=...` both
 ///   pass the userinfo guard, then libgit2 persists the full URL into
 ///   `.git/config`; reject both to keep the no-URL-credentials contract)
@@ -1062,7 +1062,7 @@ fn open_cloned_repo(app: &AppHandle, dest_path: &Path) -> Result<RepoOpenResult>
 
 /// `#[tauri::command(async)]`: spawn_blocking pattern. Async fn body validates
 /// inputs synchronously **including the platform-noise-aware empty check and
-/// the per-dest in-flight reservation** (Codex review findings), then
+/// the per-dest in-flight reservation**, then
 /// detaches the clone task via `tauri::async_runtime::spawn_blocking` so the
 /// IPC returns `clone_id` immediately. The background task emits
 /// `clone:progress` while running and `clone:done` when settled.
@@ -1501,7 +1501,7 @@ mod tests {
 
     /// Critical security regression test：path 不在 stored recent JSON 命中
     /// 必須 reject，否則 webview 可注入任意 path 取得 repo_id 做 stage/commit。
-    /// Codex 審查抓到的盲點。
+    /// 這是先前沒擋到的盲點。
     #[test]
     fn test_open_recent_repo_rejects_selector_not_in_stored_list() {
         let storage = TempDir::new().unwrap();
@@ -1849,7 +1849,7 @@ mod tests {
 
     #[test]
     fn test_validate_clone_url_with_query_or_fragment_returns_invalid_url() {
-        // Codex review finding: userinfo guard alone doesn't catch
+        // The userinfo guard alone doesn't catch
         // `?access_token=` or `#token=` — libgit2 persists full URL into
         // .git/config so both must be rejected.
         for url in [
@@ -1985,7 +1985,7 @@ mod tests {
 
     #[test]
     fn test_clone_done_err_clone_in_progress_has_hint() {
-        // Codex review finding: CloneInProgress is a recovery-actionable error so
+        // CloneInProgress is a recovery-actionable error so
         // the hint must guide the user (wait or cancel existing clone).
         let done = clone_done_err_from(&KiraError::CloneInProgress);
         assert_eq!(done.code, "CLONE_IN_PROGRESS");

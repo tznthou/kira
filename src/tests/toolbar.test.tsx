@@ -162,7 +162,7 @@ describe("Toolbar", () => {
     expect(useNoticeStore.getState().notice).toBeNull();
   });
 
-  // 錯誤碼 → 0b §3 文案，進站牌提示，焦點回 Push
+  // 錯誤碼 → 對應的文案，進站牌提示，焦點回 Push
   it("test_toolbar_pushRejected_hangsTheNotice", async () => {
     mockedPush.mockRejectedValue({ code: "REJECTED", message: "push rejected by remote" });
     const { push } = renderToolbar();
@@ -301,7 +301,7 @@ describe("Toolbar", () => {
     expect(renderToolbar().pull.title).toBe("No remote configured");
   });
 
-  // 上游狀態未知（開 repo 載入中、讀取失敗）：兩顆都停、無計數、標籤維持 Push（子超裁定 F）
+  // 上游狀態未知（開 repo 載入中、讀取失敗）：兩顆都停、無計數、標籤維持 Push
   it("test_toolbar_unknownUpstream_stopsBothWithoutCounts", () => {
     resetStore({ aheadBehind: null });
     const { pull, push, container } = renderToolbar();
@@ -351,7 +351,7 @@ describe("Toolbar", () => {
     expect(mockedPush).not.toHaveBeenCalled();
   });
 
-  // upstream 有設定、追蹤 ref 解析不到（被 prune）：兩顆都能按、無計數、push 不帶 set_upstream（裁定 H）
+  // upstream 有設定、追蹤 ref 解析不到（被 prune）：兩顆都能按、無計數、push 不帶 set_upstream
   it("test_toolbar_unresolvableUpstream_pushesWithoutSettingIt", async () => {
     resetStore({ aheadBehind: UNRESOLVABLE });
     mockedPush.mockResolvedValue({ success: true, upstream_set: null });
@@ -367,7 +367,7 @@ describe("Toolbar", () => {
   });
 
   // upstream 不在 Push 要去的地方（fork：main 追蹤 upstream/main，工具列推 origin）：ahead 0 是對
-  // upstream 算的，origin 落後也會讀成 0 → 不能據此停用 Push。計數同 main 照 upstream 顯示（子超裁定 I）
+  // upstream 算的，origin 落後也會讀成 0 → 不能據此停用 Push。計數同 main 照 upstream 顯示
   it("test_toolbar_upstreamOnAnotherRemote_stillPushes", async () => {
     resetStore({
       repoInfo: { ...INFO, remotes: ["origin", "upstream"] },

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Phase 0b 殼層狀態審查材料：總覽對照圖（亮｜暗並排）+ Safari 用的索引頁。
+"""Phase 0b 殼層狀態檢視材料：總覽對照圖（亮｜暗並排）+ Safari 用的索引頁。
 
-用法：python3 shell_review.py [--out DIR]   預設 ~/Documents/kira-v8-compare/shell-0b/<日期-時間>/（已存在就拒絕：審查圖不覆蓋）
+用法：python3 shell_review.py [--out DIR]   預設 ~/Documents/kira-v8-compare/shell-0b/<日期-時間>/（已存在就拒絕：檢視圖不覆蓋）
 每列 = 一個狀態（或一個候選），裁切頂列（需要時連同下方內容），1400×900 @2x 縮半。
 """
 import argparse

@@ -1,4 +1,4 @@
-// 0b P5 新文案放不放得下：量每個新元素有沒有被截（scrollWidth > clientWidth）、有沒有超出它所在的框
+// 0b 新文案放不放得下：量每個新元素有沒有被截（scrollWidth > clientWidth）、有沒有超出它所在的框
 // （側欄的列 = .branch-btn，其餘 = 所在的 .sheet），段落另報幾行。
 // 用法：wk-shot "<基準>?state=…[&tab=prs]" 1200 800 - panel-fit.js ready
 // 側欄的計數 / pruned 標籤是 flex: none，名稱先截（…）；這裡驗的是標籤本身完整、沒被擠出列外
