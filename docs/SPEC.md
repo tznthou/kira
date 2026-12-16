@@ -362,6 +362,8 @@ Error:  "INVALID_REPO_ID" | "REPO_NOT_OPEN" | "REPOSITORY_NOT_CLEAN" | "INVALID_
 Side:   git-progress event 回報進度（見「push / pull 共通」）
 Note:   fetch remote 上的 <branch>，再 fast-forward；分叉了（要 merge）回 CONFLICT，這時
         fetch 已更新追蹤 ref。先 checkout 再移動分支：checkout 失敗時分支不動。
+        遠端刪掉了這個分支、`remote.<name>.prune`（沒設看 `fetch.prune`）開著：追蹤 ref 被 prune，
+        回 GIT_ERROR、分支不動；沒開 prune 時追蹤 ref 留著，照它停的位置快轉（git pull 在這時會失敗）。
         REPOSITORY_NOT_CLEAN：merge / rebase / cherry-pick 進行中，或工作目錄有已追蹤檔的
         改動（未追蹤的不擋）。
         HEAD 是 unborn（還沒有 commit）時，第一次 pull 建立 refs/heads/<branch>。
@@ -569,7 +571,7 @@ push / pull 在背景執行緒上跑，程式結束時要等該等的、只切�
   - 傳輸與 clone 都成功結束 → 送 `transport:close-ready`，前端確認（`app_close_now`）才結束
   - 有一個以失敗結束 → 這一輪取消，送 `transport:close-cancelled`，前端把等待提示換成失敗句、視窗留著。使用者要求過取消的 clone 不算失敗
   - 等待提示不見了（Keep open、使用者發起的操作、失敗句蓋過去、打開全窗對話框）→ 前端送 `app_cancel_close`，不自動關；開始 clone 時後端也清掉這一輪
-  - 提示還在時再按一次 → 立刻結束，只切網路段：還在網路段的隨程式結束被切掉，先走到寫本機的分段點的回 `CANCELLED`、不寫（pull 等於沒做：追蹤 ref、`FETCH_HEAD`、工作目錄都不動，只有下載的 pack 物件留著；push 在伺服器端成不成功看當時的進度，本機不寫 upstream 設定）；正在寫本機的（pull 的更新追蹤 ref、checkout 與移動分支，push 寫 upstream 設定）寫完才結束，視窗先消失。push 例外：遠端收下之後更新本機追蹤 ref 的那一刻還在網路段裡（libgit2 的 push 沒有把它拆出來的介面），切在那一刻可能留下 `refs/remotes/<remote>/<branch>.lock`，之後 pull 一直回 `GIT_ERROR`，要手動刪掉；遠端是本機路徑或 `file://` 時，libgit2 在網路段直接寫遠端 repo 的 ref，`.lock` 留在遠端那邊
+  - 提示還在時再按一次 → 立刻結束，只切網路段：還在網路段的隨程式結束被切掉，先走到寫本機的分段點的回 `CANCELLED`、不寫（pull 等於沒做：追蹤 ref、`FETCH_HEAD`、工作目錄都不動，只有下載的 pack 物件留著；push 在伺服器端成不成功看當時的進度，本機不寫 upstream 設定）；正在寫本機的（pull 的更新追蹤 ref、prune、checkout 與移動分支，push 寫 upstream 設定）寫完才結束，視窗先消失。pull 例外：下載段收完 pack 之後，libgit2 會把 shallow 清單寫一次（先寫 `.git/shallow.lock` 再改名，沒有淺層 clone 時隨即刪掉），這也在網路段裡，切在那一刻可能留下 `shallow.lock`：lock 一直留著，之後每次遠端有新東西的 pull 第一次回 `GIT_ERROR`、再按一次才成功（第一次已經收下 pack，第二次沒東西要下載、不寫 shallow 清單），要手動刪掉才不再發生。push 例外：遠端收下之後更新本機追蹤 ref 的那一刻還在網路段裡（libgit2 的 push 沒有把它拆出來的介面），切在那一刻可能留下 `refs/remotes/<remote>/<branch>.lock`，之後 pull 一直回 `GIT_ERROR`，要手動刪掉；遠端是本機路徑或 `file://` 時，libgit2 在網路段直接寫遠端 repo 的 ref，`.lock` 留在遠端那邊
   - 防手震：跟上一次擋下相隔未滿 500ms 的關閉當成同一下（照樣擋下，不立刻結束、不開新的一輪）——連點兩下關閉不會變成立刻結束。量的是主執行緒處理這一下的時刻，所以前端在有傳輸時略過 focus 與 watcher 觸發的背景 refresh（全部結束時補一次），close-pending 之後 600ms 內也不送傳輸剛結束時的補讀，免得主執行緒上的讀取把同一下拖成兩下。⌘Q 不看防手震
 - 決定結束之後才送到的傳輸在登記時就回 `CANCELLED`，clone 在准入時回 `CANCELLED`
 

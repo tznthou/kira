@@ -548,6 +548,23 @@ where
 /// 立刻結束，原樣回傳、追蹤 ref 與工作目錄都不動（下載的 pack 物件留著）；回傳的守衛活到函式結束
 ///
 /// `credentials`：同 push
+/// 這個 remote 要不要 prune：`remote.<name>.prune` 有設就照它，沒設看 `fetch.prune`，都沒設不 prune
+/// （同 libgit2 的 lookup_remote_prune_config，也就是 fetch() 原本用的判斷）
+fn prune_configured(repo: &Repository, remote_name: &str) -> Result<bool> {
+    let config = repo.config()?;
+    for key in [
+        format!("remote.{remote_name}.prune"),
+        "fetch.prune".to_string(),
+    ] {
+        match config.get_bool(&key) {
+            Ok(prune) => return Ok(prune),
+            Err(e) if e.code() == ErrorCode::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(false)
+}
+
 pub fn pull<F: FnMut(u32), L, G>(
     repo: &Repository,
     remote_name: &str,
@@ -597,13 +614,11 @@ where
         .map_err(classify)?;
     remote.disconnect().map_err(classify)?;
 
-    // 寫本機段從這裡開始（更新追蹤 ref、找 ref、checkout、移動分支）：守衛活到函式結束，⌘Q 才會等寫完——
+    // 寫本機段從這裡開始（更新追蹤 ref、prune、找 ref、checkout、移動分支）：守衛活到函式結束，⌘Q 才會等寫完——
     // 寫一半的工作目錄與沒前進的分支對不上，之後連 Pull 都按不了
     let _local = enter_local()?;
 
-    // flags 與 tag 設定是 FetchOptions::new() 的預設，也就是 fetch() 原本傳給 libgit2 的值。
-    // fetch() 之後還會照 remote.<name>.prune 做 prune，這裡不做：refspec 只有這個分支，
-    // prune 原本就碰不到別的追蹤 ref
+    // flags 與 tag 設定是 FetchOptions::new() 的預設，也就是 fetch() 原本傳給 libgit2 的值
     remote
         .update_tips(
             None,
@@ -612,6 +627,12 @@ where
             Some("kira pull"),
         )
         .map_err(classify)?;
+    // fetch() 在 update_tips 之後照設定 prune，拆開之後要自己補：refspec 只有這個分支，prune 碰不到別的追蹤 ref，
+    // 但遠端刪掉了這個分支時會刪掉它自己的追蹤 ref，下面找不到 ref 就不動分支。不補的話，
+    // 先前 fetch 過、還沒合併的舊位置會被當成遠端的分支快轉過去
+    if prune_configured(repo, remote_name)? {
+        remote.prune(None).map_err(classify)?;
+    }
 
     let remote_ref_name = format!("refs/remotes/{remote_name}/{branch}");
     let remote_ref = repo.find_reference(&remote_ref_name).map_err(classify)?;
@@ -1704,6 +1725,116 @@ mod tests {
 
         assert_eq!(local1.head().unwrap().target(), Some(oid_c));
         assert!(local1.find_reference(gone).is_ok(), "{gone} was pruned");
+    }
+
+    /// 遠端刪掉正在 pull 的分支：本機先前 fetch 過、還沒合併，追蹤 ref 停在刪除前的 C，本機分支在 A
+    fn pulled_branch_deleted_on_the_remote(
+    ) -> (TempDir, Repository, TempDir, TempDir, String, git2::Oid) {
+        let (d1, local1, bare_dir, d2, branch, oid_c) = behind_by_two();
+        let refspec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
+        local1
+            .find_remote("origin")
+            .unwrap()
+            .fetch(&[refspec.as_str()], None, None)
+            .unwrap();
+        let tracking = format!("refs/remotes/origin/{branch}");
+        assert_eq!(
+            local1.find_reference(&tracking).unwrap().target(),
+            Some(oid_c),
+            "the fetch did not move {tracking}"
+        );
+        let bare = Repository::open_bare(bare_dir.path()).unwrap();
+        bare.set_head_detached(oid_c).unwrap();
+        bare.find_reference(&format!("refs/heads/{branch}"))
+            .unwrap()
+            .delete()
+            .unwrap();
+        (d1, local1, bare_dir, d2, branch, oid_c)
+    }
+
+    fn set_bool(repo: &Repository, key: &str, value: bool) {
+        repo.config().unwrap().set_bool(key, value).unwrap();
+    }
+
+    /// prune 刪掉追蹤 ref 之後 pull 找不到它：回錯誤、分支與工作目錄都不動（拆開 fetch 之前的行為）
+    fn assert_pruned_and_refused(local1: &Repository, branch: &str, result: Result<u32>) {
+        let tracking = format!("refs/remotes/origin/{branch}");
+        assert!(
+            local1.find_reference(&tracking).is_err(),
+            "{tracking} was not pruned"
+        );
+        assert!(
+            matches!(result, Err(KiraError::Git(_))),
+            "the pull went on, or failed with another code: {result:?}"
+        );
+        assert!(
+            !local1.workdir().unwrap().join("c.txt").exists(),
+            "checkout wrote the worktree"
+        );
+    }
+
+    #[test]
+    fn test_pull_of_a_branch_deleted_on_the_remote_prunes_it_when_the_remote_says_so() {
+        let (_d1, local1, _bare, _d2, branch, _oid_c) = pulled_branch_deleted_on_the_remote();
+        let head_before = local1.head().unwrap().target();
+        set_bool(&local1, "remote.origin.prune", true);
+        let result = pull(&local1, "origin", &branch, |_| {});
+        assert_eq!(
+            local1.head().unwrap().target(),
+            head_before,
+            "the branch moved to the deleted branch's last commit"
+        );
+        assert_pruned_and_refused(&local1, &branch, result);
+    }
+
+    #[test]
+    fn test_pull_of_a_branch_deleted_on_the_remote_prunes_it_by_fetch_prune_too() {
+        let (_d1, local1, _bare, _d2, branch, _oid_c) = pulled_branch_deleted_on_the_remote();
+        let head_before = local1.head().unwrap().target();
+        set_bool(&local1, "fetch.prune", true);
+        let result = pull(&local1, "origin", &branch, |_| {});
+        assert_eq!(
+            local1.head().unwrap().target(),
+            head_before,
+            "the branch moved to the deleted branch's last commit"
+        );
+        assert_pruned_and_refused(&local1, &branch, result);
+    }
+
+    #[test]
+    fn test_pull_keeps_the_tracking_ref_when_the_remote_turns_fetch_prune_off() {
+        // remote.<name>.prune 有設就不看 fetch.prune（同 libgit2 的 lookup_remote_prune_config）
+        let (_d1, local1, _bare, _d2, branch, _oid_c) = pulled_branch_deleted_on_the_remote();
+        set_bool(&local1, "fetch.prune", true);
+        set_bool(&local1, "remote.origin.prune", false);
+        let _ = pull(&local1, "origin", &branch, |_| {});
+        let tracking = format!("refs/remotes/origin/{branch}");
+        assert!(
+            local1.find_reference(&tracking).is_ok(),
+            "{tracking} was pruned"
+        );
+    }
+
+    #[test]
+    fn test_pull_refused_at_the_local_section_does_not_prune() {
+        // prune 刪 ref，是寫本機：放在守衛裡，被擋下就不做
+        let (_d1, local1, _bare, _d2, branch, oid_c) = pulled_branch_deleted_on_the_remote();
+        set_bool(&local1, "remote.origin.prune", true);
+        let result = super::pull(
+            &local1,
+            "origin",
+            &branch,
+            |_| {},
+            || -> Result<()> { Err(KiraError::Cancelled) },
+            &Credentials::none(),
+        );
+        assert!(matches!(result, Err(KiraError::Cancelled)), "{result:?}");
+        let tracking = format!("refs/remotes/origin/{branch}");
+        assert_eq!(
+            local1.find_reference(&tracking).map(|r| r.target()).ok(),
+            Some(Some(oid_c)),
+            "{tracking} was pruned before the local section"
+        );
     }
 
     #[test]
