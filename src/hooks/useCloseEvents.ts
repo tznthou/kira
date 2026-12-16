@@ -44,7 +44,8 @@ function onCloseCancelled(op: CloseCancelledEvent["op"]) {
     useNoticeStore.getState().clear();
     return;
   }
-  // 通用句：同一個 repo 的那次稍後自己 settle，會換成具體那句；別的 repo 的就停在這句（不說是哪個 repo）
+  // 通用句：那次稍後自己 settle 時換成具體那句（換過 repo 的也會，句子不說是哪個 repo）。具體句先到的話，這裡看到
+  // 站牌已經不是等待提示、不動：兩種到達順序最後都是具體那句
   useNoticeStore.getState().show({ ...transportErrorNotice(op === "pull" ? "Pull" : "Push", null), from: op });
 }
 

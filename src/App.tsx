@@ -76,6 +76,8 @@ function App() {
     useGraphStore.getState().actions.setError(null);
     useGraphStore.getState().actions.setGraphData(null);
     useRepoStore.getState().setWorkingTreeStatus(null);
+    // 還在跑的 push / pull 先記下來：清掉之後它的 settle 就認不出自己，失敗要靠這份記錄才上得了站牌
+    useRepoStore.getState().parkPushPullForSwitch();
     useRepoStore.getState().clearPushPull();
     // Clear stale ahead/behind from previous repo before any consumer reads
     // it under the new repoId; bumping requestId also invalidates in-flight refreshes.

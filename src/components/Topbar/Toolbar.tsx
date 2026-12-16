@@ -117,7 +117,8 @@ export function Toolbar({ repoId, unborn, head, onRefresh, onTransportDone }: To
   const pushLabel = transportOp === "push" ? `${pushPull.percent ?? 0}%` : publish ? "Publish" : "Push";
 
   // settle path 共用 guard：只認自己那次（操作代號）。repo 切換（applyOpenResult 清掉）或新 op 開始後，舊請求
-  // resolve/reject 不能覆蓋新狀態，也不能替新的那次收尾
+  // resolve/reject 不能覆蓋新狀態，也不能替新的那次收尾。換 repo 時被清掉的那次另外認（switchedAwayOps）：
+  // 失敗照樣上站牌，成功不出聲
   const ifStillOurOp = (opId: number, action: () => void) => {
     if (useRepoStore.getState().pushPull.opId === opId) action();
   };
@@ -146,6 +147,7 @@ export function Toolbar({ repoId, unborn, head, onRefresh, onTransportDone }: To
         clearPushPull();
         onTransportDone(true);
       });
+      useRepoStore.getState().takeSwitchedAway(opId);
     } catch (err) {
       // Redact: log only the classified code, not the raw error object,
       // which can carry remote URLs / paths through git2's transparent variant.
@@ -157,6 +159,11 @@ export function Toolbar({ repoId, unborn, head, onRefresh, onTransportDone }: To
         useNoticeStore.getState().show({ ...transportErrorNotice(verb, err), from: op });
         onTransportDone(false);
       });
+      // 殼層操作的失敗一律上站牌：換過 repo 的也說（不說是哪個 repo，帶名字的句子在最窄的站牌放不下）。
+      // 焦點不還給這時開著的 repo 的按鈕
+      if (useRepoStore.getState().takeSwitchedAway(opId)) {
+        useNoticeStore.getState().show({ ...transportErrorNotice(verb, err), from: null });
+      }
     } finally {
       // 收尾在這之前呼叫：略過的背景 refresh 要在計數歸零（App 隨即排下補刷）之前併進收尾
       useRepoStore.getState().endTransfer();

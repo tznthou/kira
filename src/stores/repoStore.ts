@@ -55,6 +55,11 @@ interface RepoState {
   // 全部 stage 只被使用者發起的忙碌擋住（useUserBusy）；工具列與側欄照舊兩種都算（useShellBusy）
   refreshSource: "user" | "background" | null;
   pushPull: PushPullState;
+  // 換 repo 時被清掉、還沒結束的 push / pull：settle 時分得出「換過 repo」（失敗照樣上站牌）跟「同一個 repo 有更新的
+  // 一次取代了它」（不出聲）。只看那次的 repo 是不是開著的不夠：A→B→A 之後 A 的那次才失敗，開著的正是 A。同一個 repo
+  // 開始新的一次時，那個 repo 記著的移掉（被取代：同一個 repo 的傳輸排同一把 write_lock，新的一定比舊的晚結束）。
+  // 代號全域遞增、換 repo 不歸零，不會撞號。那次結束時（成功或失敗）自己移掉
+  switchedAwayOps: { repoId: string; opId: number }[];
   // 在跑的 push / pull，不分 repo：不為 0 時略過 focus 與 watcher 觸發的背景 refresh（記成欠一次），全部結束時補——
   // 傳輸期間主執行緒上的讀取會把連點兩下關閉拖成兩下（防手震只看兩次關閉之間隔多久）。runOp 送出前加、finally
   // 減（不看操作代號，換過 repo 也減）；換 repo 不清。網路掛住時一直不歸零：所有 repo 的背景 refresh 都停到重開
@@ -114,6 +119,10 @@ interface RepoActions {
   startPushPull: (op: "push" | "pull", repoId: string) => number;
   updateProgress: (percent: number | null) => void;
   clearPushPull: () => void;
+  /** 換 repo、清掉 pushPull 之前：還有 push / pull 在跑就把它記進 switchedAwayOps */
+  parkPushPullForSwitch: () => void;
+  /** settle 時：這次是不是換 repo 時被清掉的；是的話順便移掉 */
+  takeSwitchedAway: (opId: number) => boolean;
   beginTransfer: () => void;
   endTransfer: () => void;
 }
@@ -145,6 +154,7 @@ export const useRepoStore = create<RepoStore>((set, get) => ({
   refreshing: false,
   refreshSource: null,
   pushPull: INITIAL_PUSH_PULL,
+  switchedAwayOps: [],
   transfersInFlight: 0,
   transfersSince: null,
   refreshOwed: false,
@@ -380,12 +390,25 @@ export const useRepoStore = create<RepoStore>((set, get) => ({
 
   startPushPull: (op, repoId) => {
     const opId = ++lastOpId;
-    set({ pushPull: { op, repoId, percent: null, opId } });
+    set((s) => ({
+      pushPull: { op, repoId, percent: null, opId },
+      switchedAwayOps: s.switchedAwayOps.filter((p) => p.repoId !== repoId),
+    }));
     return opId;
   },
   updateProgress: (percent) =>
     set((s) => ({ pushPull: { ...s.pushPull, percent } })),
   clearPushPull: () => set({ pushPull: INITIAL_PUSH_PULL }),
+  parkPushPullForSwitch: () =>
+    set((s) => {
+      const { op, repoId, opId } = s.pushPull;
+      return op === null || repoId === null ? s : { switchedAwayOps: [...s.switchedAwayOps, { repoId, opId }] };
+    }),
+  takeSwitchedAway: (opId) => {
+    if (!get().switchedAwayOps.some((p) => p.opId === opId)) return false;
+    set((s) => ({ switchedAwayOps: s.switchedAwayOps.filter((p) => p.opId !== opId) }));
+    return true;
+  },
   beginTransfer: () =>
     set((s) => {
       if (s.transfersInFlight === 0) console.info("[kira] transfers in flight: background refresh paused");

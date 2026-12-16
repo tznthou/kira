@@ -27,6 +27,8 @@ vi.mock("@/lib/tauri", async () => {
     openRecentRepo: vi.fn(),
     pushBranch: vi.fn(),
     pullBranch: vi.fn(),
+    cancelPendingClose: vi.fn(),
+    confirmClose: vi.fn(),
   };
 });
 
@@ -49,6 +51,8 @@ import {
   openRecentRepo,
   pushBranch,
   pullBranch,
+  cancelPendingClose,
+  confirmClose,
   type GraphData,
   type AheadBehindInfo,
   type RepoInfo,
@@ -70,6 +74,8 @@ const mocked = {
   openRecentRepo: vi.mocked(openRecentRepo),
   pushBranch: vi.mocked(pushBranch),
   pullBranch: vi.mocked(pullBranch),
+  cancelPendingClose: vi.mocked(cancelPendingClose),
+  confirmClose: vi.mocked(confirmClose),
 };
 
 const REPO = "AAAAAAAAAAAAAAAAAAAAA";
@@ -121,6 +127,7 @@ function openRepoInStore() {
     refreshOwed: false,
     closePendingAt: null,
     cloneInFlight: false,
+    switchedAwayOps: [],
   });
   useGraphStore.getState().actions.setRepoId(REPO);
   useGraphStore.getState().actions.setGraphData(EMPTY_GRAPH);
@@ -147,6 +154,11 @@ const reads = () => [
 const transfers = () => useRepoStore.getState().transfersInFlight;
 const topbarText = (c: HTMLElement) => c.querySelector(".topbar #notice-text")?.textContent ?? null;
 const pushButton = (c: HTMLElement) => c.querySelector<HTMLButtonElement>("#push")!;
+const switchedAway = () => useRepoStore.getState().switchedAwayOps;
+
+async function emit(name: string, payload: unknown) {
+  await act(async () => h.handlers.get(name)!({ payload }));
+}
 
 async function renderApp() {
   const utils = render(<App />);
@@ -210,6 +222,8 @@ describe("App: settling a push or pull", () => {
     mocked.getRepoInfo.mockImplementation(async (id) => (id === OTHER ? OTHER_INFO : INFO));
     mocked.listBranches.mockResolvedValue({ branches: [], detached_head_oid: null });
     mocked.getBranchStats.mockResolvedValue({});
+    mocked.cancelPendingClose.mockResolvedValue(undefined);
+    mocked.confirmClose.mockResolvedValue(undefined);
     useNoticeStore.setState({ notice: null });
     useAuthStore.getState().reset();
     openRepoInStore();
@@ -236,6 +250,7 @@ describe("App: settling a push or pull", () => {
     expect(pushButton(container).disabled).toBe(true);
     expect(pushButton(container).title).toBe("Pushing to origin…");
     expect(useNoticeStore.getState().notice).toBeNull();
+    expect(switchedAway()).toEqual([]);
 
     // 第二次自己的失敗才說
     await act(async () => second.reject({ code: "NETWORK_ERROR" }));
@@ -261,8 +276,9 @@ describe("App: settling a push or pull", () => {
     expect(useRepoStore.getState().pushPull.op).toBeNull();
   });
 
-  // 換 repo 清掉的狀態連代號一起清：留著的話，舊 repo 的那次結束時會認成自己的，失敗句掛到新 repo 的站牌上
-  it("test_settle_aPushEndingAfterSwitchingAway_leavesTheOtherRepoAlone", async () => {
+  // 換 repo 清掉的狀態連代號一起清：留著的話，舊 repo 的那次結束時會認成自己的，收尾讀到新 repo 上。失敗照樣要說
+  // （殼層操作的失敗一律上站牌），但焦點不還給新 repo 的按鈕
+  it("test_settle_aPushFailingAfterSwitchingAway_saysItsFailure_butLeavesTheOtherRepoAlone", async () => {
     const { container } = await renderApp();
     const push = await startPush(container);
     await openRecent(container, "/tmp/other", OTHER);
@@ -271,8 +287,85 @@ describe("App: settling a push or pull", () => {
     await act(async () => push.reject({ code: "REJECTED" }));
     await waitFor(() => expect(transfers()).toBe(0));
     await act(async () => {});
+    expect(topbarText(container)).toBe("Push rejected. Pull first.");
+    expect(useNoticeStore.getState().notice?.from).toBeNull();
+    expect(mocked.getGraph).not.toHaveBeenCalled();
+    expect(useRepoStore.getState().pushPull.op).toBeNull();
+    expect(switchedAway()).toEqual([]);
+  });
+
+  it("test_settle_aPushFailingAfterSwitchingAwayAndBack_saysItsFailure", async () => {
+    const { container } = await renderApp();
+    const push = await startPush(container);
+    await openRecent(container, "/tmp/other", OTHER);
+    await openRecent(container, "/tmp/repo", REPO);
+
+    await act(async () => push.reject({ code: "NETWORK_ERROR" }));
+    await waitFor(() => expect(transfers()).toBe(0));
+    await waitFor(() => expect(topbarText(container)).toBe("Push failed. Network error."));
+    expect(useNoticeStore.getState().notice?.from).toBeNull();
+    expect(switchedAway()).toEqual([]);
+  });
+
+  // 換過 repo、又按了一次（被取代）的那次失敗不說：test_settle_theFirstPushFailingAfterASwitchAndBack_… 釘著
+
+  it("test_settle_aPushSucceedingAfterSwitchingAway_saysNothing_andIsNotKept", async () => {
+    const { container } = await renderApp();
+    const push = await startPush(container);
+    await openRecent(container, "/tmp/other", OTHER);
+    expect(switchedAway()).toHaveLength(1);
+    reads().forEach((m) => m.mockClear());
+
+    await act(async () => push.resolve({ success: true, upstream_set: null }));
+    await waitFor(() => expect(transfers()).toBe(0));
+    await act(async () => {});
     expect(useNoticeStore.getState().notice).toBeNull();
     expect(mocked.getGraph).not.toHaveBeenCalled();
+    expect(switchedAway()).toEqual([]);
+  });
+
+  it("test_settle_aPushWithoutASwitch_keepsNothing_whetherItSucceedsOrFails", async () => {
+    const { container } = await renderApp();
+    const ok = await startPush(container);
+    await act(async () => ok.resolve({ success: true, upstream_set: null }));
+    await waitFor(() => expect(transfers()).toBe(0));
+    expect(switchedAway()).toEqual([]);
+
+    await waitFor(() => expect(pushButton(container).disabled).toBe(false));
+    const failed = await startPush(container);
+    await act(async () => failed.reject({ code: "NETWORK_ERROR" }));
+    await waitFor(() => expect(topbarText(container)).toBe("Push failed. Network error."));
+    // 只說一次、焦點還給 Push：被當成換過 repo 的話會再說一次、帶 from: null
+    expect(useNoticeStore.getState().notice?.from).toBe("push");
+    expect(switchedAway()).toEqual([]);
+  });
+
+  // 關視窗等待中：後端先送 close-cancelled、再回 IPC 結果，兩者走不同通道、到前端的順序不保證。兩種順序最後都是
+  // 具體那句：通用句先到就被蓋掉；具體句先到時，close-cancelled 看到站牌已經不是等待提示就不動
+  it("test_settle_aSwitchedAwayFailure_replacesTheGenericLineOfAClosingRound", async () => {
+    const { container } = await renderApp();
+    const push = await startPush(container);
+    await openRecent(container, "/tmp/other", OTHER);
+    await emit("transport:close-pending", { close_id: 3 });
+    expect(useNoticeStore.getState().notice?.tone).toBe("wait");
+
+    await emit("transport:close-cancelled", { op: "push" });
+    expect(topbarText(container)).toBe("Push failed.");
+    await act(async () => push.reject({ code: "NETWORK_ERROR" }));
+    await waitFor(() => expect(topbarText(container)).toBe("Push failed. Network error."));
+  });
+
+  it("test_settle_aSwitchedAwayFailure_arrivingFirst_isNotReplacedByTheGenericLine", async () => {
+    const { container } = await renderApp();
+    const push = await startPush(container);
+    await openRecent(container, "/tmp/other", OTHER);
+    await emit("transport:close-pending", { close_id: 4 });
+
+    await act(async () => push.reject({ code: "NETWORK_ERROR" }));
+    await waitFor(() => expect(topbarText(container)).toBe("Push failed. Network error."));
+    expect(mocked.cancelPendingClose).toHaveBeenCalledWith(4);
+    await emit("transport:close-cancelled", { op: "push" });
+    expect(topbarText(container)).toBe("Push failed. Network error.");
   });
 
   // ---------- after a success ----------

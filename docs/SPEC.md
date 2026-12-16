@@ -594,7 +594,7 @@ transport:close-pending   payload { close_id: u64 }                   // 第一�
 transport:close-ready     payload { close_id: u64 }                   // 傳輸與 clone 都結束、這一輪還在等：請前端確認
 transport:close-cancelled payload { op: "push" | "pull" | "clone" }   // 有一個以失敗結束，這一輪取消
 ```
-- 前端收到 close-cancelled 時，站牌是等待提示（不管哪一輪）才換：push / pull 換成「Push failed.」/「Pull failed.」（同一個 repo 的那次 settle 時再換成具體那句），clone 只撤下等待提示（錯誤畫在 Clone 對話框裡）
+- 前端收到 close-cancelled 時，站牌是等待提示（不管哪一輪）才換：push / pull 換成「Push failed.」/「Pull failed.」（那次 settle 時再換成具體那句：換過 repo 的也一樣，句子不說是哪個 repo；被同一個 repo 較新的一次取代的不說），clone 只撤下等待提示（錯誤畫在 Clone 對話框裡）
 - 送到前端的先後不一定照發生的順序（主執行緒的 emit 當場送，背景執行緒的排進事件迴圈）：一致性靠序號與確認——取消只清同一輪，自動關要前端確認
 - 前提：`tauri-runtime-wry` 沒開 `tracing` feature（開了的話背景執行緒的 emit 改成等主執行緒，⌘Q 時跟 `Exit` 裡的等待互卡）；升級或加 feature 時查 `Cargo.lock`
 
