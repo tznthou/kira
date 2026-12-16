@@ -292,10 +292,20 @@ export function commit(
   });
 }
 
-// commit 失敗 → 站牌提示的文案：只有身分缺失有下一步，其他只寫結論（同殼層）。
+/** 寫入類指令拿不到 repo 的寫入鎖：正式程式裡只有 push / pull 會拿著它（傳輸在背景執行緒上跑，這時按的寫入不排隊、
+ *  直接回 REPO_BUSY）。stage、commit、分支操作的失敗句都接這個：標題照各處原本的「<動作> failed.」，說明一律
+ *  `REPO_BUSY_DETAIL`（1200px、未登入的站牌配最長的標題「Unstage all failed.」放得下，notice-fit.js 實測） */
+export function isRepoBusy(err: unknown): boolean {
+  return (err as { code?: unknown } | null)?.code === "REPO_BUSY";
+}
+
+export const REPO_BUSY_DETAIL = "Wait for the push or pull.";
+
+// commit 失敗 → 站牌提示的文案：身分缺失與 repo 忙碌有下一步，其他只寫結論（同殼層）。
 // 元件層不解碼錯誤碼，集中在這裡（CLAUDE.md「錯誤處理統一在 src/lib/tauri.ts」）
 export function commitNotice(err: unknown): { title: string; detail: string } {
   const code = (err as { code?: string } | null)?.code;
+  if (isRepoBusy(err)) return { title: "Commit failed.", detail: REPO_BUSY_DETAIL };
   return { title: "Commit failed.", detail: code === "GIT_IDENTITY_MISSING" ? "Set your git name and email." : "" };
 }
 

@@ -76,7 +76,7 @@ Clone 流程不收任意 path：`pick_clone_dest` 是唯一的 dest 寫入點（
 
 寫入類指令在 backend 取 per-repo write lock，避免並發 read-modify-write index 互相覆蓋：
 
-- `git_stage_file` / `git_unstage_file` / `git_stage_all` / `git_unstage_all` / `git_commit` / `git_create_branch` / `git_delete_branch` / `git_checkout_branch` 是 sync command（跑在主執行緒），拿不到鎖就回 `REPO_BUSY`、不等。sync command 在主執行緒上依序跑、彼此不會同時拿鎖，拿不到只會發生在同一個 repo 的 push / pull 正拿著鎖時；之後有寫入指令移出主執行緒的話，這個前提要重看。前端照各操作既有的失敗提示處理（例：「Stage failed.」）
+- `git_stage_file` / `git_unstage_file` / `git_stage_all` / `git_unstage_all` / `git_commit` / `git_create_branch` / `git_delete_branch` / `git_checkout_branch` 是 sync command（跑在主執行緒），拿不到鎖就回 `REPO_BUSY`、不等。sync command 在主執行緒上依序跑、彼此不會同時拿鎖，拿不到只會發生在同一個 repo 的 push / pull 正拿著鎖時；之後有寫入指令移出主執行緒的話，這個前提要重看。前端的失敗提示標題照各操作原本的（例：「Stage failed.」），說明一律「Wait for the push or pull.」（`src/lib/tauri.ts` 的 `isRepoBusy`）；建立分支的失敗照樣寫在對話框裡
 - `git_push` / `git_pull` 是 async command，在背景執行緒上排隊等鎖（同一個 repo 的依序跑，不同 repo 的可以同時跑），不回 `REPO_BUSY`
 
 ### Webview CSP

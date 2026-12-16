@@ -43,6 +43,14 @@
     ["Unstage all failed.", ""],
     ["Commit failed.", ""],
     ["Commit failed.", "Set your git name and email."],
+    // repo 忙碌（push / pull 拿著寫入鎖時按的寫入）：站牌上的七個標題都接同一句；建立的失敗在對話框裡、會換行
+    ["Stage failed.", "Wait for the push or pull."],
+    ["Unstage failed.", "Wait for the push or pull."],
+    ["Stage all failed.", "Wait for the push or pull."],
+    ["Unstage all failed.", "Wait for the push or pull."],
+    ["Commit failed.", "Wait for the push or pull."],
+    ["Checkout failed.", "Wait for the push or pull."],
+    ["Delete failed.", "Wait for the push or pull."],
   ];
   // 2026-10-23 決定只留結論句：帶「Close the window again to quit now.」在 1200 最擠情境截 144–210px，
   // 那句改放 tooltip

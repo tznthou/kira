@@ -10,6 +10,13 @@ describe("commitNotice", () => {
     });
   });
 
+  it("test_commitNotice_repoBusy_saysToWaitForThePushOrPull", () => {
+    expect(commitNotice({ code: "REPO_BUSY" })).toEqual({
+      title: "Commit failed.",
+      detail: "Wait for the push or pull.",
+    });
+  });
+
   it("test_commitNotice_otherCodes_verdictOnly", () => {
     expect(commitNotice({ code: "GIT_ERROR" })).toEqual({ title: "Commit failed.", detail: "" });
     expect(commitNotice(null)).toEqual({ title: "Commit failed.", detail: "" });

@@ -1,4 +1,5 @@
 import type { NoticeInput } from "@/stores/noticeStore";
+import { isRepoBusy, REPO_BUSY_DETAIL } from "@/lib/tauri";
 
 export type BranchOp = "checkout" | "delete" | "create";
 
@@ -30,6 +31,7 @@ const NEXT: Record<BranchOp, Record<string, string>> = {
 
 /** 分支操作失敗的文案：粗體結論 + 一句下一步。checkout / 刪除進站牌提示，建立留在對話框裡（Phase 5） */
 export function branchOpNotice(op: BranchOp, err: unknown): Pick<NoticeInput, "title" | "detail"> {
+  if (isRepoBusy(err)) return { title: VERDICT[op], detail: REPO_BUSY_DETAIL };
   const code = (err as { code?: unknown } | null)?.code;
   const detail = typeof code === "string" ? NEXT[op][code] : undefined;
   return detail ? { title: VERDICT[op], detail } : { title: VERDICT[op] };

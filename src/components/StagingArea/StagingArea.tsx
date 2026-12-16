@@ -3,7 +3,16 @@ import { flushSync } from "react-dom";
 import { useRepoStore } from "@/stores/repoStore";
 import { useNoticeStore } from "@/stores/noticeStore";
 import { useUserBusy } from "@/hooks/useShellBusy";
-import { stageFile, unstageFile, stageAll, unstageAll, commit, commitNotice } from "@/lib/tauri";
+import {
+  stageFile,
+  unstageFile,
+  stageAll,
+  unstageAll,
+  commit,
+  commitNotice,
+  isRepoBusy,
+  REPO_BUSY_DETAIL,
+} from "@/lib/tauri";
 import type { ConflictType, ConflictedFile, FileStatus, FileStatusType } from "@/lib/tauri";
 import { isMacOS } from "@/lib/platform";
 import { Strip, plural } from "@/components/DiffViewer/Strips";
@@ -15,7 +24,7 @@ interface StagingAreaProps {
 
 type StageOp = "stage" | "unstage" | "stage-all" | "unstage-all";
 
-/** 按了才失敗 → 站牌提示：只有結論 */
+/** 按了才失敗 → 站牌提示：只有結論（repo 忙碌另加說明，見 isRepoBusy） */
 const STAGE_FAILED: Record<StageOp, string> = {
   stage: "Stage failed.",
   unstage: "Unstage failed.",
@@ -143,6 +152,7 @@ export function StagingArea({ repoId, onCommitSuccess }: StagingAreaProps) {
       if (useRepoStore.getState().repoId !== myRepo) return;
       useNoticeStore.getState().show({
         title: STAGE_FAILED[op],
+        detail: isRepoBusy(err) ? REPO_BUSY_DETAIL : "",
         from: () => (useRepoStore.getState().repoId === myRepo ? from() : null),
       });
     } finally {

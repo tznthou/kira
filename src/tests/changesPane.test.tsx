@@ -288,6 +288,30 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
     expect(from()).toBe(container.querySelector('#unstaged .stage-btn[data-path="README.md"]'));
   });
 
+  // 傳輸中按的寫入回 REPO_BUSY（正式程式裡只有 push / pull 會拿著 repo 的寫入鎖）：說明一律請人等它跑完
+  it.each([
+    ["stage", "Stage failed."],
+    ["unstage", "Unstage failed."],
+    ["stage-all", "Stage all failed."],
+    ["unstage-all", "Unstage all failed."],
+    ["commit", "Commit failed."],
+  ] as const)("test_changes_%s_repoBusy_saysToWaitForThePushOrPull", async (op, title) => {
+    setStatus(SOME);
+    const busy = { code: "REPO_BUSY", message: "repository is busy" };
+    [mocked.stageFile, mocked.unstageFile, mocked.stageAll, mocked.unstageAll, mocked.commit].forEach((m) =>
+      m.mockRejectedValue(busy),
+    );
+    const { container } = renderPane();
+    if (op === "stage") fireEvent.click(container.querySelector('#unstaged .stage-btn[data-path="README.md"]')!);
+    else if (op === "unstage") fireEvent.click(container.querySelector("#staged .stage-btn")!);
+    else if (op === "commit") {
+      fireEvent.change(textarea(container), { target: { value: "feat: x" } });
+      fireEvent.submit(container.querySelector("#commit-form")!);
+    } else fireEvent.click(button(container, op));
+    await waitFor(() => expect(useNoticeStore.getState().notice?.title).toBe(title));
+    expect(useNoticeStore.getState().notice?.detail).toBe("Wait for the push or pull.");
+  });
+
   it("test_changes_bulkFails_noticeFromThatButton", async () => {
     setStatus(SOME);
     mocked.stageAll.mockRejectedValue({ code: "GIT_ERROR", message: "git operation failed" });

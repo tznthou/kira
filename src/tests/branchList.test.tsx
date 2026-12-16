@@ -365,6 +365,40 @@ describe("BranchList", () => {
     expect(typeof notice.from === "function" && notice.from()).toBe(rowBtn(container, "feature"));
   });
 
+  // 傳輸中按的分支操作回 REPO_BUSY：說明請人等 push / pull 跑完；checkout 與刪除上站牌
+  it.each([
+    ["checkout", "Checkout failed."],
+    ["delete", "Delete failed."],
+  ] as const)("test_branchList_%s_repoBusy_saysToWaitForThePushOrPull", async (op, title) => {
+    useRepoStore.setState({ branches: [MAIN, FEATURE] });
+    const busy = { code: "REPO_BUSY", message: "repository is busy" };
+    mocked.checkoutBranch.mockRejectedValue(busy);
+    mocked.deleteBranch.mockRejectedValue(busy);
+    const { container, getByText, getByLabelText } = renderList();
+    if (op === "checkout") {
+      fireEvent.click(rowBtn(container, "feature"));
+      fireEvent.click(getByText("Safe"));
+    } else {
+      fireEvent.click(getByLabelText("Delete branch feature"));
+      fireEvent.click(getByText("Delete"));
+    }
+    await waitFor(() => expect(useNoticeStore.getState().notice).not.toBeNull());
+    const notice = useNoticeStore.getState().notice!;
+    expect([notice.title, notice.detail]).toEqual([title, "Wait for the push or pull."]);
+  });
+
+  // 建立的失敗照樣留在對話框裡
+  it("test_branchList_createRepoBusy_saysToWaitForThePushOrPull_inTheDialog", async () => {
+    useRepoStore.setState({ branches: [MAIN] });
+    mocked.createBranch.mockRejectedValue({ code: "REPO_BUSY", message: "repository is busy" });
+    const { getByText, getByPlaceholderText, findByRole } = renderList();
+    fireEvent.click(getByText("+ New branch"));
+    fireEvent.change(getByPlaceholderText("e.g. feat/awesome-thing"), { target: { value: "topic" } });
+    fireEvent.click(getByText("Create"));
+    const alert = await findByRole("alert");
+    expect(alert.textContent).toBe("Create failed. Wait for the push or pull.");
+  });
+
   // ⚑ 建立失敗：對話框不關、輸入留著、錯誤寫在對話框裡（站牌的提示會被遮罩蓋住），焦點回輸入框
   it("test_branchList_createFails_staysInTheDialogWithTheError", async () => {
     useRepoStore.setState({ branches: [MAIN] });
