@@ -2493,7 +2493,8 @@ mod tests {
     }
 
     /// 401 沒給支援的認證方式：libgit2 不叫 callback、沒交出 token → 不是 token 的錯，不登出、不問 /user。
-    /// macOS / Linux 的 libgit2 回 GIT_EAUTH，這時改回 ACCESS_DENIED；Windows（winhttp）回的碼不同，只斷言前半
+    /// macOS / Linux 的 libgit2 回 GIT_EAUTH，這時改回 ACCESS_DENIED；Windows 走 WinHTTP，也斷言同一個碼
+    /// （碼不同時這條會失敗，訊息裡有實際的碼）
     #[tokio::test]
     async fn test_auth_a_401_without_a_challenge_is_access_denied_not_a_sign_out() {
         let mut server = mockito::Server::new_async().await;
@@ -2512,7 +2513,6 @@ mod tests {
         .await;
         let code = result.unwrap_err().code();
         assert_ne!(code, "AUTH_FAILED");
-        #[cfg(not(windows))]
         assert_eq!(code, "ACCESS_DENIED");
         assert_eq!(store.deletes(), 0);
         user.assert_async().await;
@@ -2577,7 +2577,6 @@ mod tests {
         .await;
         let code = result.unwrap_err().code();
         assert_ne!(code, "AUTH_FAILED");
-        #[cfg(not(windows))]
         assert_eq!(code, "ACCESS_DENIED");
         assert_eq!(store.deletes(), 0);
         user.assert_async().await;
