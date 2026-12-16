@@ -376,7 +376,7 @@ Note:   fetch remote 上的 <branch>，再 fast-forward；分叉了（要 merge�
   - 2xx 或問不到（離線、rate limit）→ token 不動，`AUTH_FAILED` 改成 `ACCESS_DENIED`，`NETWORK_ERROR` 照舊
   - 沒交出過 token 的 `AUTH_FAILED`（401 沒給支援的認證方式；macOS / Linux 的 libgit2 才會這樣回）→ `ACCESS_DENIED`
   - 所以 push / pull 回 `AUTH_FAILED` 只有一種情況：GitHub 對交出去的那把 token 回 401。撤銷的 token（GitHub 一直回 401，libgit2 重送到上限回的是 `NETWORK_ERROR`）因此會被忘掉、登出；`ACCESS_DENIED` 前端寫「Push failed.」/「Pull failed.」，不動登入狀態
-- **`CANCELLED`**：程式已決定結束（見「結束與關視窗」）。之後才送到、或排隊等鎖時決定的，在登記或拿到鎖時回，不碰 repo；pull 在 fetch 之後遇到「立刻結束」時回，不 checkout（追蹤 ref 已更新）
+- **`CANCELLED`**：程式已決定結束（見「結束與關視窗」）。之後才送到、或排隊等鎖時決定的，在登記或拿到鎖時回，不碰 repo；pull 在下載之後遇到「立刻結束」時回，不更新追蹤 ref、不 checkout（下載的 pack 物件留著）
 - **傳輸中分支在外部換了**：有 push 或 pull 在跑時（不管哪個 repo），前端略過 focus 與 watcher 觸發的背景 refresh（原因見「結束與關視窗」的防手震）；其中 watcher 的事件照樣重讀 repo 資訊（`git_get_repo_info`），focus 那條什麼都不讀；graph 與領先 / 落後計數要等傳輸全部結束時補的那次 refresh 才讀。站牌上的分支讀自 graph 的 `head`（`git_get_graph` 回的 HeadInfo），Push / Pull 用的分支讀自 `RepoInfo.head_branch`，所以傳輸中在外部 `git switch` 之後兩邊會暫時對不上：站牌還寫舊分支、計數也還是舊分支的，Push 要推的已經是新分支——不擋的話，按下去推的是站牌沒寫的分支，而且不設 upstream。因此站牌有畫出 HEAD（HeadInfo 的 `oid` 或 `branch` 至少一個不是 null），而且它的 `branch` 跟 `RepoInfo.head_branch` 不一樣時，Pull 與 Push 都停用，title 寫「Branch changed outside Kira — Refresh to update」（`src/components/Topbar/Toolbar.tsx`）。graph 還沒載入（前端手上沒有 HeadInfo）或 HEAD 讀不到（`oid` 與 `branch` 都是 null，站牌不畫）時不比。使用者自己按的 Refresh 不受傳輸影響、會重讀 graph，最後一個傳輸結束時補的那次 refresh 也會；兩邊對上之後按鈕照原本的條件判斷。停用原因有好幾個時 title 只寫第一個符合的，這條排在「還沒有 commit（unborn）」之後、detached HEAD 之前
 - **進度事件** `git-progress`（payload 見下）：100ms 節流、100% 一定送；小 packfile 可能整段都沒有進度事件。前端只比 `repo_id` 與 `op`，分不出同一個 repo 的兩次同種操作
 
@@ -569,7 +569,7 @@ push / pull 在背景執行緒上跑，程式結束時要等該等的、只切�
   - 傳輸與 clone 都成功結束 → 送 `transport:close-ready`，前端確認（`app_close_now`）才結束
   - 有一個以失敗結束 → 這一輪取消，送 `transport:close-cancelled`，前端把等待提示換成失敗句、視窗留著。使用者要求過取消的 clone 不算失敗
   - 等待提示不見了（Keep open、使用者發起的操作、失敗句蓋過去、打開全窗對話框）→ 前端送 `app_cancel_close`，不自動關；開始 clone 時後端也清掉這一輪
-  - 提示還在時再按一次 → 立刻結束，只切網路段：還在網路段的隨程式結束被切掉，先走到寫本機的分段點的回 `CANCELLED`、不寫（pull 等於沒做；push 在伺服器端成不成功看當時的進度，本機不寫 upstream 設定）；正在寫本機的（pull 的 checkout 與移動分支、push 寫 upstream 設定）寫完才結束，視窗先消失
+  - 提示還在時再按一次 → 立刻結束，只切網路段：還在網路段的隨程式結束被切掉，先走到寫本機的分段點的回 `CANCELLED`、不寫（pull 等於沒做：追蹤 ref、`FETCH_HEAD`、工作目錄都不動，只有下載的 pack 物件留著；push 在伺服器端成不成功看當時的進度，本機不寫 upstream 設定）；正在寫本機的（pull 的更新追蹤 ref、checkout 與移動分支，push 寫 upstream 設定）寫完才結束，視窗先消失。push 例外：遠端收下之後更新本機追蹤 ref 的那一刻還在網路段裡（libgit2 的 push 沒有把它拆出來的介面），切在那一刻可能留下 `refs/remotes/<remote>/<branch>.lock`，之後 pull 一直回 `GIT_ERROR`，要手動刪掉；遠端是本機路徑或 `file://` 時，libgit2 在網路段直接寫遠端 repo 的 ref，`.lock` 留在遠端那邊
   - 防手震：跟上一次擋下相隔未滿 500ms 的關閉當成同一下（照樣擋下，不立刻結束、不開新的一輪）——連點兩下關閉不會變成立刻結束。量的是主執行緒處理這一下的時刻，所以前端在有傳輸時略過 focus 與 watcher 觸發的背景 refresh（全部結束時補一次），close-pending 之後 600ms 內也不送傳輸剛結束時的補讀，免得主執行緒上的讀取把同一下拖成兩下。⌘Q 不看防手震
 - 決定結束之後才送到的傳輸在登記時就回 `CANCELLED`，clone 在准入時回 `CANCELLED`
 

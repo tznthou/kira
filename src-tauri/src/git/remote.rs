@@ -5,8 +5,9 @@ use crate::error::{KiraError, Result};
 use crate::git::branch;
 use crate::github::auth::TokenStore;
 use git2::{
-    build::CheckoutBuilder, BranchType, Cred, CredentialType, ErrorClass, ErrorCode, FetchOptions,
-    PushOptions, RemoteCallbacks, Repository, RepositoryState, StatusOptions,
+    build::CheckoutBuilder, AutotagOption, BranchType, Cred, CredentialType, ErrorClass, ErrorCode,
+    FetchOptions, PushOptions, RemoteCallbacks, RemoteUpdateFlags, Repository, RepositoryState,
+    StatusOptions,
 };
 use serde::Serialize;
 use url::Url;
@@ -543,8 +544,8 @@ where
 /// Precondition：working tree 沒有 staged 或 unstaged tracked 變更（untracked 不阻）。
 /// Unborn HEAD 場景：本地 repo 沒任何 commit 時，pull 第一次會建 `refs/heads/{branch}` 指向 remote。
 ///
-/// `enter_local`：fetch 之後、寫本機之前呼叫一次。回 Err = 程式選了立刻結束，原樣回傳、不 checkout
-/// （fetch 已經更新了追蹤 ref）；回傳的守衛活到函式結束
+/// `enter_local`：下載完、寫本機之前呼叫一次（更新追蹤 ref 與 `FETCH_HEAD` 也算寫本機）。回 Err = 程式選了
+/// 立刻結束，原樣回傳、追蹤 ref 與工作目錄都不動（下載的 pack 物件留著）；回傳的守衛活到函式結束
 ///
 /// `credentials`：同 push
 pub fn pull<F: FnMut(u32), L, G>(
@@ -589,17 +590,28 @@ where
     let mut fetch_opts = FetchOptions::new();
     fetch_opts.remote_callbacks(callbacks);
 
+    // 照 git_remote_fetch 的順序拆開：下載（網路段）→ 斷線 → 更新追蹤 ref 與 FETCH_HEAD（寫本機）。
+    // 更新 ref 是先寫 .lock 再 rename，放在守衛外面的話，立刻結束切在那一刻就留下 .lock，之後 pull 一直失敗
     remote
-        .fetch(
-            &[refspec.as_str()],
-            Some(&mut fetch_opts),
+        .download(&[refspec.as_str()], Some(&mut fetch_opts))
+        .map_err(classify)?;
+    remote.disconnect().map_err(classify)?;
+
+    // 寫本機段從這裡開始（更新追蹤 ref、找 ref、checkout、移動分支）：守衛活到函式結束，⌘Q 才會等寫完——
+    // 寫一半的工作目錄與沒前進的分支對不上，之後連 Pull 都按不了
+    let _local = enter_local()?;
+
+    // flags 與 tag 設定是 FetchOptions::new() 的預設，也就是 fetch() 原本傳給 libgit2 的值。
+    // fetch() 之後還會照 remote.<name>.prune 做 prune，這裡不做：refspec 只有這個分支，
+    // prune 原本就碰不到別的追蹤 ref
+    remote
+        .update_tips(
+            None,
+            RemoteUpdateFlags::UPDATE_FETCHHEAD,
+            AutotagOption::Unspecified,
             Some("kira pull"),
         )
         .map_err(classify)?;
-
-    // 寫本機段從這裡開始（找 ref、checkout、移動分支）：守衛活到函式結束，⌘Q 才會等 checkout 寫完——
-    // 寫一半的工作目錄與沒前進的分支對不上，之後連 Pull 都按不了
-    let _local = enter_local()?;
 
     let remote_ref_name = format!("refs/remotes/{remote_name}/{branch}");
     let remote_ref = repo.find_reference(&remote_ref_name).map_err(classify)?;
@@ -1627,8 +1639,12 @@ mod tests {
 
     #[test]
     fn test_pull_refused_at_the_local_section_leaves_head_and_worktree_alone() {
-        let (_d1, local1, _bare, _d2, branch, oid_c) = behind_by_two();
+        let (_d1, local1, _bare, _d2, branch, _oid_c) = behind_by_two();
         let head_before = local1.head().unwrap().target();
+        let tracking_name = format!("refs/remotes/origin/{branch}");
+        let tracking_before = local1.find_reference(&tracking_name).unwrap().target();
+        let fetch_head = local1.path().join("FETCH_HEAD");
+        let fetch_head_before = std::fs::read(&fetch_head).ok();
         let result = super::pull(
             &local1,
             "origin",
@@ -1647,11 +1663,47 @@ mod tests {
             !local1.workdir().unwrap().join("c.txt").exists(),
             "checkout wrote the worktree"
         );
-        // fetch 已經做完：hook 在 fetch 之後、checkout 之前
-        let tracking = local1
-            .find_reference(&format!("refs/remotes/origin/{branch}"))
+        // 追蹤 ref 與 FETCH_HEAD 也是寫本機：hook 在下載之後、更新它們之前，被擋下就都不動
+        assert_eq!(
+            local1.find_reference(&tracking_name).unwrap().target(),
+            tracking_before,
+            "the tracking ref moved"
+        );
+        assert_eq!(
+            std::fs::read(&fetch_head).ok(),
+            fetch_head_before,
+            "FETCH_HEAD was written"
+        );
+    }
+
+    #[test]
+    fn test_pull_leaves_other_tracking_refs_alone_even_with_prune_configured() {
+        // pull 只帶目前分支的 refspec，remote.<name>.prune 碰不到別的分支：
+        // 遠端刪掉的分支，本機的追蹤 ref 留著
+        let (_d1, local1, bare_dir, _d2, branch, oid_c) = behind_by_two();
+        let head = local1.head().unwrap().peel_to_commit().unwrap();
+        local1.branch("gone", &head, false).unwrap();
+        push(&local1, "origin", "gone", false, |_| {}).unwrap();
+        let gone = "refs/remotes/origin/gone";
+        assert!(
+            local1.find_reference(gone).is_ok(),
+            "push did not create {gone}"
+        );
+        let bare = Repository::open_bare(bare_dir.path()).unwrap();
+        bare.find_reference("refs/heads/gone")
+            .unwrap()
+            .delete()
             .unwrap();
-        assert_eq!(tracking.target(), Some(oid_c));
+        local1
+            .config()
+            .unwrap()
+            .set_bool("remote.origin.prune", true)
+            .unwrap();
+
+        pull(&local1, "origin", &branch, |_| {}).unwrap();
+
+        assert_eq!(local1.head().unwrap().target(), Some(oid_c));
+        assert!(local1.find_reference(gone).is_ok(), "{gone} was pruned");
     }
 
     #[test]
