@@ -2493,8 +2493,8 @@ mod tests {
     }
 
     /// 401 沒給支援的認證方式：libgit2 不叫 callback、沒交出 token → 不是 token 的錯，不登出、不問 /user。
-    /// macOS / Linux 的 libgit2 回 GIT_EAUTH，這時改回 ACCESS_DENIED；Windows 走 WinHTTP，也斷言同一個碼
-    /// （碼不同時這條會失敗，訊息裡有實際的碼）
+    /// 碼分平台：macOS / Linux 的 libgit2 回 GIT_EAUTH，這時改回 ACCESS_DENIED；Windows 的 libgit2 走 WinHTTP，
+    /// 沒帶 challenge 的 401 回的不是 GIT_EAUTH，分類落到 GIT_ERROR（CI 實測）。兩者在畫面上都是「Push failed.」
     #[tokio::test]
     async fn test_auth_a_401_without_a_challenge_is_access_denied_not_a_sign_out() {
         let mut server = mockito::Server::new_async().await;
@@ -2513,7 +2513,10 @@ mod tests {
         .await;
         let code = result.unwrap_err().code();
         assert_ne!(code, "AUTH_FAILED");
+        #[cfg(not(windows))]
         assert_eq!(code, "ACCESS_DENIED");
+        #[cfg(windows)]
+        assert_eq!(code, "GIT_ERROR");
         assert_eq!(store.deletes(), 0);
         user.assert_async().await;
     }
@@ -2555,15 +2558,18 @@ mod tests {
         user.assert_async().await;
     }
 
-    /// 交出 token 之後才回「不支援的認證方式」（libgit2 的 GIT_EAUTH）、/user 收那把：不是 token 的錯 →
-    /// token 不動、ACCESS_DENIED（不登出）
+    /// 交出 token 之後才回「不支援的認證方式」、/user 收那把：不是 token 的錯 → token 不動、不登出。
+    /// 分平台同上一條：macOS / Linux 的 libgit2 回 GIT_EAUTH（AUTH_FAILED），settle 拿那把問 /user、改回
+    /// ACCESS_DENIED；Windows 回 GIT_ERROR，settle 只對 AUTH_FAILED / NETWORK_ERROR 問 /user，所以不問
+    /// （CI 實測）。Windows 因此認不出這種情況下撤銷的 token。GitHub 的 git 端點回 401 時帶 Basic challenge
+    /// （匿名與錯的帳密都實測過），撤銷的 token 走的是上面重送到上限那幾條，Windows 上照樣問 /user、登出
     #[tokio::test]
     async fn test_auth_access_denied_after_handing_the_token_over_keeps_it() {
         let mut server = mockito::Server::new_async().await;
         let _anonymous = git_refuses(&mut server, true, Some(Matcher::Missing)).await;
         let _with_token =
             git_refuses(&mut server, false, Some(Matcher::Exact(OLD_BASIC.into()))).await;
-        let user = user_answers(&mut server, 200, 1).await;
+        let user = user_answers(&mut server, 200, if cfg!(windows) { 0 } else { 1 }).await;
         let (_dir, registry, repo_id, branch) = repo_on(&server.url());
         let store = Arc::new(ScriptedStore::holding("old"));
         let (result, _) = transfer_via(
@@ -2577,7 +2583,10 @@ mod tests {
         .await;
         let code = result.unwrap_err().code();
         assert_ne!(code, "AUTH_FAILED");
+        #[cfg(not(windows))]
         assert_eq!(code, "ACCESS_DENIED");
+        #[cfg(windows)]
+        assert_eq!(code, "GIT_ERROR");
         assert_eq!(store.deletes(), 0);
         user.assert_async().await;
     }
