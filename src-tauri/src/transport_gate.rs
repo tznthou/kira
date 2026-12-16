@@ -202,6 +202,11 @@ impl TransportGate {
     pub fn on_close_requested(&self, now: Instant) -> CloseDecision {
         let mut s = self.lock();
         if s.stopping {
+            // 已經藏起視窗、等寫完由閘結束：之後的關閉（連按、hide 生效前就排著的事件）也不放行，
+            // 否則 RunEvent::Exit 在主執行緒上等寫完、視窗凍在畫面上
+            if s.exit_after_writing && s.writing > 0 {
+                return CloseDecision::Hide;
+            }
             return CloseDecision::Allow;
         }
         // 防手震擺在 running == 0 之前、不隨待關清掉：兩下之間傳輸剛好失敗（待關已清）時，後一下也擋下——
@@ -620,6 +625,75 @@ mod tests {
         drop((a, b));
         assert!(!exited_after_first, "exited with a pull still writing");
         assert!(exited_after_both, "did not exit after the last write ended");
+    }
+
+    #[test]
+    fn a_close_after_hiding_hides_again_until_the_writing_ends() {
+        // 藏起之後又來的關閉（連按、hide 生效前就排著的事件）放行的話，Exit 在主執行緒上等寫完、
+        // 視窗凍在畫面上，正是藏起來要避免的
+        let (g, log) = gate();
+        let pull = g.register(Op::Pull).unwrap();
+        let local = g.enter_local().unwrap();
+        let t0 = Instant::now();
+        assert_eq!(g.on_close_requested(t0), CloseDecision::Block);
+        assert_eq!(g.on_close_requested(t0 + ms(600)), CloseDecision::Hide);
+        let before = calls(&log);
+        let soon = g.on_close_requested(t0 + ms(650));
+        let later = g.on_close_requested(t0 + ms(1600));
+        let quiet = calls(&log) == before;
+        drop(local);
+        let after_writing = g.on_close_requested(t0 + ms(1700));
+        drop(pull);
+        assert_eq!(soon, CloseDecision::Hide, "a press right after hiding");
+        assert_eq!(later, CloseDecision::Hide, "a press while still writing");
+        assert!(quiet, "pressing again does more: {:?}", calls(&log));
+        assert_eq!(
+            after_writing,
+            CloseDecision::Allow,
+            "once the writing ended there is nothing to hide for"
+        );
+    }
+
+    #[test]
+    fn a_close_once_stopping_without_hiding_is_allowed() {
+        // ⌘Q 等寫完的期間：視窗沒藏，關閉照常放行（Exit 本來就在等）
+        let (g, _) = gate();
+        let pull = g.register(Op::Pull).unwrap();
+        let local = g.enter_local().unwrap();
+        let (rx, h) = exit_in_background(&g);
+        while !g.peek().stopping {
+            thread::yield_now();
+        }
+        let during_exit = g.on_close_requested(Instant::now());
+        drop(local);
+        drop(pull);
+        assert_eq!(rx.recv_timeout(LONG), Ok(0));
+        h.join().unwrap();
+        assert_eq!(during_exit, CloseDecision::Allow, "⌘Q while writing");
+
+        // 立刻結束、沒在寫：放行過一次，再按也放行
+        let (g, _) = gate();
+        let push = g.register(Op::Push).unwrap();
+        let t0 = Instant::now();
+        assert_eq!(g.on_close_requested(t0), CloseDecision::Block);
+        assert_eq!(g.on_close_requested(t0 + ms(600)), CloseDecision::Allow);
+        let again = g.on_close_requested(t0 + ms(650));
+        drop(push);
+        assert_eq!(again, CloseDecision::Allow, "quit-now with nothing writing");
+
+        // 自動關確認之後
+        let (g, _) = gate();
+        let mut push = g.register(Op::Push).unwrap();
+        assert_eq!(g.on_close_requested(Instant::now()), CloseDecision::Block);
+        push.succeed();
+        drop(push);
+        g.close_now(1);
+        assert!(g.peek().stopping, "the auto close did not stop");
+        assert_eq!(
+            g.on_close_requested(Instant::now()),
+            CloseDecision::Allow,
+            "after the auto close"
+        );
     }
 
     #[test]
