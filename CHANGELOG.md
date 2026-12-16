@@ -6,6 +6,18 @@
 
 開源之前的開發在私有 repo `kira-app` 進行：條目裡的「kira-app PR #N」與 commit hash 指的是那邊，公開 repo 的 PR 從 #1 重新編號。
 
+## [2026-12-16] — 被立刻結束切斷的 pull 不動追蹤 ref，藏起視窗之後再關照樣藏，換過 repo 的傳輸失敗與 REPO_BUSY 的原因都寫上站牌
+
+### 技術細節（不進 README，留 CHANGELOG 記錄）
+
+這段沒有 README 的變更：README 只寫到「傳輸期間視窗照常回應」，下面幾條都不影響那句。
+
+- pull 更新追蹤 ref 與 `FETCH_HEAD`、照 `remote.<name>.prune`（沒設看 `fetch.prune`）prune，都移進寫本機的那一段：立刻結束不會切在它們中間，pull 在下載之後被擋下（回 `CANCELLED`）時，追蹤 ref、`FETCH_HEAD`、工作目錄都不動。以前 pull 用 libgit2 的 fetch 一次做完下載與更新追蹤 ref，更新的那幾毫秒在網路段裡，立刻結束切在那一刻會留下 `.lock`，之後的 pull 一直失敗；現在拆成下載、斷線、進寫本機段、更新追蹤 ref、prune。還在網路段、切到時可能留下 lock 的有兩處，SPEC「結束與關視窗」有寫，都要手動刪：push 更新本機追蹤 ref 的那一刻（libgit2 的 push 沒有拆開的介面），留下的 `refs/remotes/<remote>/<branch>.lock` 讓之後的 pull 一直失敗；pull 下載完寫 shallow 清單的那一刻，留下的 `.git/shallow.lock` 讓之後每次有新東西的 pull 第一次失敗、再按一次才成功
+- 視窗藏起來等寫完的期間再收到關閉（連點、⌘W 連按、藏起來之前就排著的事件），照樣藏、不放行。以前這一下會放行，程式在結束流程裡等寫完，視窗凍在畫面上，正是藏視窗要避免的
+- push 或 pull 進行中換到別的 repo，那次之後才失敗時，照樣把失敗句放上站牌，焦點不還給這時開著的 repo 的按鈕；成功不出聲。失敗句不說是哪個 repo：帶名字的句子在最窄的站牌放不下。以前換過 repo 的那次，結果整個不顯示。換回原來的 repo、又按了同一種操作的話，舊的那次算被取代，它的失敗不顯示：同一個 repo 的傳輸排同一把寫入鎖，新的一定比較晚結束。站牌只有一格，晚到的失敗句會蓋掉目前 repo 較新的失敗句
+- stage、commit、分支操作碰上同一個 repo 的 push / pull 回 `REPO_BUSY` 時，失敗句多一句說明「Wait for the push or pull.」（例：「Stage failed. Wait for the push or pull.」），建立分支的失敗照樣寫在對話框裡。以前只寫「Stage failed.」，看不出等傳輸跑完就能做；2026-10-26 那條的「照各操作既有的失敗提示」從這裡起不再是這樣
+- 還沒移植成 v8 的三個元件（共用按鈕與首頁近期清單的顏色變化、Clone 的進度條），transition 明寫 `ease-out`：沒寫曲線時用的是 Tailwind 的預設值，跟 `ease-in-out` 相同，不符動態規範
+
 ## [2026-12-10] — 現況改成發版前、更新 v8 移植進度；傳輸正在寫本機時再關一次改成藏起視窗等寫完，在外面換了分支時停用 Pull / Push
 
 ### 調整
