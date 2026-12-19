@@ -40,7 +40,7 @@ const YOUNG_DIFFS: Record<string, RefFile[]> = {
     "+`;",
     "+console.log(banner);",
   ] }] },
-  // a line of JSX text holding an expression is not a line of text (Q-H3), so its apostrophe opens a string that runs
+  // a line of JSX text holding an expression is not a line of text, so its apostrophe opens a string that runs
   // to the end of the line: here to be seen
   { p: "src/App.tsx", s: "A", hunks: [{ o: 0, n: 1, ctx: "", lines: [
     "+export function App({ branch, commits }: Props) {",
@@ -96,7 +96,7 @@ function minified(seed: number, n: number): string {
   return s.slice(0, n);
 }
 
-// the merge of #36 at the display limit (B1), files in path order as the backend sends them: two built bundles
+// the merge of #36 at the display limit, files in path order as the backend sends them: two built bundles
 // of one long line each use up most of the 256K characters, so the notes after them no longer fit (Total) while
 // the small files after the notes still do; the lock file is over 2,000 lines on its own (File). The film is over
 // 10 MB (libgit2 skips it), the icon is binary, the release script only changed its mode, and the capability
@@ -132,7 +132,7 @@ const LIMITS = (): RefFile[] => [
 const LOCALES = "ar bg cs da de el es fi fr he hu id it ja ko nl no pl pt ro ru sv th tr uk".split(" ");
 const NAMESPACES = "app branches changes clone commit dialogs diff errors graph home menu notices prs pull push recent settings sign-in staging toolbar".split(" ");
 
-// a fix that hides what it does with bidirectional controls (Phase 5 Q-T, Trojan Source's stretched string): obeyed,
+// a fix that hides what it does with bidirectional controls (Phase 5, Trojan Source's stretched string): obeyed,
 // the new if reads as a check on the role and a comment; it is one string, so every caller deletes main. The
 // function line above it carries a pair of isolates, so the hunk header has controls to name too. The binary
 // beside it hides its name the old way: obeyed, scripts/setup<RLO>hs.exe reads as scripts/setupexe.sh. The log

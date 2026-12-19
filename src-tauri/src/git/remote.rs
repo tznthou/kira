@@ -3,9 +3,11 @@ use std::sync::Arc;
 
 use crate::error::{KiraError, Result};
 use crate::git::branch;
+use crate::github::auth::TokenStore;
 use git2::{
-    build::CheckoutBuilder, BranchType, Cred, CredentialType, ErrorClass, ErrorCode, FetchOptions,
-    PushOptions, RemoteCallbacks, Repository, RepositoryState, StatusOptions,
+    build::CheckoutBuilder, AutotagOption, BranchType, Cred, CredentialType, ErrorClass, ErrorCode,
+    FetchOptions, PushOptions, RemoteCallbacks, RemoteUpdateFlags, Repository, RepositoryState,
+    StatusOptions,
 };
 use serde::Serialize;
 use url::Url;
@@ -301,21 +303,92 @@ fn is_ssh_url(url: &str) -> bool {
 /// T11a (commit 5): `pub(crate)` so the clone engine can wire the same callback
 /// into RepoBuilder fetch_options without duplicating the GitHub allowlist /
 /// keyring-token resolve logic. Behaviour unchanged.
+///
+/// clone 照舊每次 callback 讀 keychain；push / pull 走 `Credentials`
 pub(crate) fn github_token_cred_callback(
     url: &str,
     _username: Option<&str>,
     allowed: CredentialType,
 ) -> std::result::Result<Cred, git2::Error> {
-    if !is_github_https_url(url) {
+    token_cred(url, allowed, is_github_https_url, || {
+        crate::github::auth::load_token().ok().flatten()
+    })
+}
+
+/// 認證判斷核心（push / pull / clone 共用）：網址收不收 token → 認證方式 → 取 token → 組 `Cred`。
+/// 網址不在清單、不是帳密方式、沒 token（沒登入或 keychain 讀不到）都回 callback 的 Err，libgit2 原樣收下
+fn token_cred(
+    url: &str,
+    allowed: CredentialType,
+    accepts: fn(&str) -> bool,
+    token: impl FnOnce() -> Option<String>,
+) -> std::result::Result<Cred, git2::Error> {
+    if !accepts(url) {
         return Err(git2::Error::from_str("non-github remote rejected"));
     }
-    if allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
-        match crate::github::auth::load_token() {
-            Ok(Some(token)) => Cred::userpass_plaintext(&token, "x-oauth-basic"),
-            _ => Err(git2::Error::from_str("not authenticated")),
+    if !allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
+        return Err(git2::Error::from_str("authentication method unavailable"));
+    }
+    match token() {
+        Some(token) => Cred::userpass_plaintext(&token, "x-oauth-basic"),
+        None => Err(git2::Error::from_str("not authenticated")),
+    }
+}
+
+/// 一次 push / pull 的認證：哪些網址收得到 token、交哪一把、交出去過沒有。token 只在 Rust 裡，不序列化、
+/// 不進 log。正式碼只建得出「只認 GitHub 的 HTTPS」這一種（`github`）；放行測試 server 的建構式只開給測試——
+/// 正式路徑能傳寬鬆的判斷的話，上面 allowlist 防的「token 被送到任意 host」又會回來
+pub struct Credentials {
+    accepts: fn(&str) -> bool,
+    /// 建的時候讀一次（沒登入、keychain 讀不到 = None）：排隊等鎖或 libgit2 重送期間重新登入，
+    /// 交出去的也一直是這把，不會半途換成另一個帳號的
+    token: Option<String>,
+    handed_over: AtomicBool,
+}
+
+impl Credentials {
+    /// GitHub 的 HTTPS 才交 token，token 從 `source` 讀一次（app 傳 keychain）
+    pub fn github(source: Arc<dyn TokenStore>) -> Self {
+        Self::reading(source.as_ref(), is_github_https_url)
+    }
+
+    /// 沒有 token、哪裡都不交
+    pub(crate) fn none() -> Self {
+        Self {
+            accepts: |_| false,
+            token: None,
+            handed_over: AtomicBool::new(false),
         }
-    } else {
-        Err(git2::Error::from_str("authentication method unavailable"))
+    }
+
+    /// 測試：網址判斷換成 `accepts`（放行 mockito 的 `http://127.0.0.1`）
+    #[cfg(test)]
+    pub(crate) fn accepting(source: Arc<dyn TokenStore>, accepts: fn(&str) -> bool) -> Self {
+        Self::reading(source.as_ref(), accepts)
+    }
+
+    fn reading(source: &dyn TokenStore, accepts: fn(&str) -> bool) -> Self {
+        Self {
+            accepts,
+            token: source.load().ok().flatten(),
+            handed_over: AtomicBool::new(false),
+        }
+    }
+
+    /// 交出去過的那把（沒交出去過 = None）：settle 拿它問 GitHub、比對要不要刪
+    pub(crate) fn handed_over(&self) -> Option<&str> {
+        if self.handed_over.load(Ordering::Relaxed) {
+            self.token.as_deref()
+        } else {
+            None
+        }
+    }
+
+    /// libgit2 的認證 callback（重送時每一輪都叫，交的都是同一把）
+    fn cred(&self, url: &str, allowed: CredentialType) -> std::result::Result<Cred, git2::Error> {
+        let cred = token_cred(url, allowed, self.accepts, || self.token.clone())?;
+        self.handed_over.store(true, Ordering::Relaxed);
+        Ok(cred)
     }
 }
 
@@ -361,13 +434,23 @@ pub struct PushOutcome {
 ///
 /// set_upstream 失敗不 fail push（push 已生效不能 undo），改透過 `PushOutcome.upstream_set`
 /// 結構化回報 caller，由 caller 決定是否提示 user。
-pub fn push<F: FnMut(u32)>(
+///
+/// `enter_local`：寫本機（upstream 設定）之前呼叫一次。回 Err = 程式選了立刻結束，不寫設定、回
+/// `upstream_set: Some(false)`（push 本身已經完成）；回傳的守衛活到寫完。只有要寫設定時才呼叫
+///
+/// `credentials`：libgit2 要認證時交哪一把 token、交給哪些網址
+pub fn push<F: FnMut(u32), L, G>(
     repo: &Repository,
     remote_name: &str,
     branch: &str,
     set_upstream: bool,
     mut on_progress: F,
-) -> Result<PushOutcome> {
+    enter_local: L,
+    credentials: &Credentials,
+) -> Result<PushOutcome>
+where
+    L: FnOnce() -> Result<G>,
+{
     if repo.state() != RepositoryState::Clean {
         return Err(KiraError::RepositoryNotClean);
     }
@@ -377,7 +460,7 @@ pub fn push<F: FnMut(u32)>(
     let rejected = Arc::new(AtomicBool::new(false));
     let mut callbacks = RemoteCallbacks::new();
 
-    callbacks.credentials(github_token_cred_callback);
+    callbacks.credentials(|url, _username, allowed| credentials.cred(url, allowed));
 
     let rejected_for_cb = Arc::clone(&rejected);
     callbacks.push_update_reference(move |_refname, status| {
@@ -417,6 +500,15 @@ pub fn push<F: FnMut(u32)>(
             // Already configured — leave alone, report success.
             Some(true)
         } else {
+            // 寫本機段（寫 upstream 設定）：程式選了立刻結束就不寫——push 本身已經完成，只是沒追蹤
+            let _local = match enter_local() {
+                Ok(guard) => guard,
+                Err(_) => {
+                    return Ok(PushOutcome {
+                        upstream_set: Some(false),
+                    })
+                }
+            };
             match repo.find_branch(branch, BranchType::Local) {
                 Ok(mut local_branch) => {
                     let upstream_name = format!("{remote_name}/{branch}");
@@ -451,12 +543,39 @@ pub fn push<F: FnMut(u32)>(
 ///
 /// Precondition：working tree 沒有 staged 或 unstaged tracked 變更（untracked 不阻）。
 /// Unborn HEAD 場景：本地 repo 沒任何 commit 時，pull 第一次會建 `refs/heads/{branch}` 指向 remote。
-pub fn pull<F: FnMut(u32)>(
+///
+/// `enter_local`：下載完、寫本機之前呼叫一次（更新追蹤 ref 與 `FETCH_HEAD` 也算寫本機）。回 Err = 程式選了
+/// 立刻結束，原樣回傳、追蹤 ref 與工作目錄都不動（下載的 pack 物件留著）；回傳的守衛活到函式結束
+///
+/// `credentials`：同 push
+/// 這個 remote 要不要 prune：`remote.<name>.prune` 有設就照它，沒設看 `fetch.prune`，都沒設不 prune
+/// （同 libgit2 的 lookup_remote_prune_config，也就是 fetch() 原本用的判斷）
+fn prune_configured(repo: &Repository, remote_name: &str) -> Result<bool> {
+    let config = repo.config()?;
+    for key in [
+        format!("remote.{remote_name}.prune"),
+        "fetch.prune".to_string(),
+    ] {
+        match config.get_bool(&key) {
+            Ok(prune) => return Ok(prune),
+            Err(e) if e.code() == ErrorCode::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(false)
+}
+
+pub fn pull<F: FnMut(u32), L, G>(
     repo: &Repository,
     remote_name: &str,
     branch: &str,
     mut on_progress: F,
-) -> Result<u32> {
+    enter_local: L,
+    credentials: &Credentials,
+) -> Result<u32>
+where
+    L: FnOnce() -> Result<G>,
+{
     // 通用 git2::Error → KiraError 轉換；closure 不 capture 任何值故 Copy + Fn，可重複用於每個 .map_err。
     let classify = |e: git2::Error| classify_git_error(&e, RemoteOp::Pull);
 
@@ -475,7 +594,7 @@ pub fn pull<F: FnMut(u32)>(
     let mut remote = open_remote(repo, remote_name)?;
 
     let mut callbacks = RemoteCallbacks::new();
-    callbacks.credentials(github_token_cred_callback);
+    callbacks.credentials(|url, _username, allowed| credentials.cred(url, allowed));
     callbacks.transfer_progress(|stats| {
         let total = stats.total_objects();
         if total > 0 {
@@ -488,13 +607,32 @@ pub fn pull<F: FnMut(u32)>(
     let mut fetch_opts = FetchOptions::new();
     fetch_opts.remote_callbacks(callbacks);
 
+    // 照 git_remote_fetch 的順序拆開：下載（網路段）→ 斷線 → 更新追蹤 ref 與 FETCH_HEAD（寫本機）。
+    // 更新 ref 是先寫 .lock 再 rename，放在守衛外面的話，立刻結束切在那一刻就留下 .lock，之後 pull 一直失敗
     remote
-        .fetch(
-            &[refspec.as_str()],
-            Some(&mut fetch_opts),
+        .download(&[refspec.as_str()], Some(&mut fetch_opts))
+        .map_err(classify)?;
+    remote.disconnect().map_err(classify)?;
+
+    // 寫本機段從這裡開始（更新追蹤 ref、prune、找 ref、checkout、移動分支）：守衛活到函式結束，⌘Q 才會等寫完——
+    // 寫一半的工作目錄與沒前進的分支對不上，之後連 Pull 都按不了
+    let _local = enter_local()?;
+
+    // flags 與 tag 設定是 FetchOptions::new() 的預設，也就是 fetch() 原本傳給 libgit2 的值
+    remote
+        .update_tips(
+            None,
+            RemoteUpdateFlags::UPDATE_FETCHHEAD,
+            AutotagOption::Unspecified,
             Some("kira pull"),
         )
         .map_err(classify)?;
+    // fetch() 在 update_tips 之後照設定 prune，拆開之後要自己補：refspec 只有這個分支，prune 碰不到別的追蹤 ref，
+    // 但遠端刪掉了這個分支時會刪掉它自己的追蹤 ref，下面找不到 ref 就不動分支。不補的話，
+    // 先前 fetch 過、還沒合併的舊位置會被當成遠端的分支快轉過去
+    if prune_configured(repo, remote_name)? {
+        remote.prune(None).map_err(classify)?;
+    }
 
     let remote_ref_name = format!("refs/remotes/{remote_name}/{branch}");
     let remote_ref = repo.find_reference(&remote_ref_name).map_err(classify)?;
@@ -505,7 +643,7 @@ pub fn pull<F: FnMut(u32)>(
 
     let local_ref_name = format!("refs/heads/{branch}");
 
-    // Codex finding 1+2：先 checkout_tree(safe) 再 advance ref。
+    // 先 checkout_tree(safe) 再 advance ref。
     // - safe mode 會 reject untracked overwrite（避免靜默覆蓋使用者未提交的同名檔案）
     // - 若 checkout 失敗，ref 還沒動，repo 保持 transactional consistency
     let target_commit = repo.find_commit(remote_oid).map_err(classify)?;
@@ -569,6 +707,42 @@ fn count_new_commits(repo: &Repository, target: git2::Oid, hide: Option<git2::Oi
 mod tests {
     use super::*;
     use tempfile::TempDir;
+
+    // 寫本機段的 hook 一律放行、沒有 token 也哪裡都不交：既有的呼叫不用帶它們，也碰不到真的 keychain
+    // （本地定義蓋過 use super::* 的 glob import）
+    fn push<F: FnMut(u32)>(
+        repo: &Repository,
+        remote_name: &str,
+        branch: &str,
+        set_upstream: bool,
+        on_progress: F,
+    ) -> Result<PushOutcome> {
+        super::push(
+            repo,
+            remote_name,
+            branch,
+            set_upstream,
+            on_progress,
+            || Ok(()),
+            &Credentials::none(),
+        )
+    }
+
+    fn pull<F: FnMut(u32)>(
+        repo: &Repository,
+        remote_name: &str,
+        branch: &str,
+        on_progress: F,
+    ) -> Result<u32> {
+        super::pull(
+            repo,
+            remote_name,
+            branch,
+            on_progress,
+            || Ok(()),
+            &Credentials::none(),
+        )
+    }
 
     fn init_repo() -> (TempDir, Repository) {
         let dir = tempfile::tempdir().unwrap();
@@ -1057,7 +1231,7 @@ mod tests {
 
     #[test]
     fn test_pull_untracked_collision_with_remote_new_file_aborts_without_advancing_ref() {
-        // Codex finding 1 regression：local 有 untracked b.txt（未提交本地內容），
+        // local 有 untracked b.txt（未提交本地內容），
         // remote 有同名 b.txt 在新 commit 中。pull 的 fast-forward 應該被 safe() checkout 阻擋，
         // 不能靜默覆蓋本地未提交內容；ref 也不能 advance。
         let (_d1, local1) = init_test_repo_with_config();
@@ -1303,7 +1477,7 @@ mod tests {
 
     #[test]
     fn test_ahead_behind_config_exists_but_ref_pruned_returns_degraded_state() {
-        // Codex finding 1 regression：fork workflow 下 user 可能 prune 過 remote-tracking
+        // fork workflow 下 user 可能 prune 過 remote-tracking
         // ref（git fetch --prune）但保留 branch.{x}.remote/.merge config。此時 has_upstream
         // 必須回 true（避免 push set_upstream=true 覆蓋 config），ahead/behind 0 (degraded)。
         let (_dir, repo) = init_test_repo_with_config();
@@ -1455,6 +1629,302 @@ mod tests {
         assert_eq!(
             upstream_before, upstream_after,
             "upstream must not be overwritten on subsequent pushes"
+        );
+    }
+
+    // ===== 寫本機段的 hook：程式選了立刻結束時不寫；守衛活到寫完 =====
+
+    /// drop 的當下跑一次檢查：看寫本機段的守衛有沒有活到寫完
+    struct OnDrop<F: FnMut()>(F);
+
+    impl<F: FnMut()> Drop for OnDrop<F> {
+        fn drop(&mut self) {
+            (self.0)()
+        }
+    }
+
+    /// local1 停在 A；local2 推了 B、C 上去：local1 的 pull 會 fast-forward 到 C
+    fn behind_by_two() -> (TempDir, Repository, TempDir, TempDir, String, git2::Oid) {
+        let (d1, local1) = init_test_repo_with_config();
+        let bare_dir = init_bare_remote();
+        add_origin_remote(&local1, &bare_dir);
+        commit_in(&local1, "a.txt", "A", "A");
+        let branch = current_branch(&local1);
+        push(&local1, "origin", &branch, false, |_| {}).unwrap();
+        let (d2, local2) = clone_into_working(&bare_dir);
+        commit_in(&local2, "b.txt", "B", "B");
+        let oid_c = commit_in(&local2, "c.txt", "C", "C");
+        push(&local2, "origin", &branch, false, |_| {}).unwrap();
+        (d1, local1, bare_dir, d2, branch, oid_c)
+    }
+
+    #[test]
+    fn test_pull_refused_at_the_local_section_leaves_head_and_worktree_alone() {
+        let (_d1, local1, _bare, _d2, branch, _oid_c) = behind_by_two();
+        let head_before = local1.head().unwrap().target();
+        let tracking_name = format!("refs/remotes/origin/{branch}");
+        let tracking_before = local1.find_reference(&tracking_name).unwrap().target();
+        let fetch_head = local1.path().join("FETCH_HEAD");
+        let fetch_head_before = std::fs::read(&fetch_head).ok();
+        let result = super::pull(
+            &local1,
+            "origin",
+            &branch,
+            |_| {},
+            || -> Result<()> { Err(KiraError::Cancelled) },
+            &Credentials::none(),
+        );
+        assert!(matches!(result, Err(KiraError::Cancelled)), "{result:?}");
+        assert_eq!(
+            local1.head().unwrap().target(),
+            head_before,
+            "the branch moved"
+        );
+        assert!(
+            !local1.workdir().unwrap().join("c.txt").exists(),
+            "checkout wrote the worktree"
+        );
+        // 追蹤 ref 與 FETCH_HEAD 也是寫本機：hook 在下載之後、更新它們之前，被擋下就都不動
+        assert_eq!(
+            local1.find_reference(&tracking_name).unwrap().target(),
+            tracking_before,
+            "the tracking ref moved"
+        );
+        assert_eq!(
+            std::fs::read(&fetch_head).ok(),
+            fetch_head_before,
+            "FETCH_HEAD was written"
+        );
+    }
+
+    #[test]
+    fn test_pull_leaves_other_tracking_refs_alone_even_with_prune_configured() {
+        // pull 只帶目前分支的 refspec，remote.<name>.prune 碰不到別的分支：
+        // 遠端刪掉的分支，本機的追蹤 ref 留著
+        let (_d1, local1, bare_dir, _d2, branch, oid_c) = behind_by_two();
+        let head = local1.head().unwrap().peel_to_commit().unwrap();
+        local1.branch("gone", &head, false).unwrap();
+        push(&local1, "origin", "gone", false, |_| {}).unwrap();
+        let gone = "refs/remotes/origin/gone";
+        assert!(
+            local1.find_reference(gone).is_ok(),
+            "push did not create {gone}"
+        );
+        let bare = Repository::open_bare(bare_dir.path()).unwrap();
+        bare.find_reference("refs/heads/gone")
+            .unwrap()
+            .delete()
+            .unwrap();
+        local1
+            .config()
+            .unwrap()
+            .set_bool("remote.origin.prune", true)
+            .unwrap();
+
+        pull(&local1, "origin", &branch, |_| {}).unwrap();
+
+        assert_eq!(local1.head().unwrap().target(), Some(oid_c));
+        assert!(local1.find_reference(gone).is_ok(), "{gone} was pruned");
+    }
+
+    /// 遠端刪掉正在 pull 的分支：本機先前 fetch 過、還沒合併，追蹤 ref 停在刪除前的 C，本機分支在 A
+    fn pulled_branch_deleted_on_the_remote(
+    ) -> (TempDir, Repository, TempDir, TempDir, String, git2::Oid) {
+        let (d1, local1, bare_dir, d2, branch, oid_c) = behind_by_two();
+        let refspec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
+        local1
+            .find_remote("origin")
+            .unwrap()
+            .fetch(&[refspec.as_str()], None, None)
+            .unwrap();
+        let tracking = format!("refs/remotes/origin/{branch}");
+        assert_eq!(
+            local1.find_reference(&tracking).unwrap().target(),
+            Some(oid_c),
+            "the fetch did not move {tracking}"
+        );
+        let bare = Repository::open_bare(bare_dir.path()).unwrap();
+        bare.set_head_detached(oid_c).unwrap();
+        bare.find_reference(&format!("refs/heads/{branch}"))
+            .unwrap()
+            .delete()
+            .unwrap();
+        (d1, local1, bare_dir, d2, branch, oid_c)
+    }
+
+    fn set_bool(repo: &Repository, key: &str, value: bool) {
+        repo.config().unwrap().set_bool(key, value).unwrap();
+    }
+
+    /// prune 刪掉追蹤 ref 之後 pull 找不到它：回錯誤、分支與工作目錄都不動（拆開 fetch 之前的行為）
+    fn assert_pruned_and_refused(local1: &Repository, branch: &str, result: Result<u32>) {
+        let tracking = format!("refs/remotes/origin/{branch}");
+        assert!(
+            local1.find_reference(&tracking).is_err(),
+            "{tracking} was not pruned"
+        );
+        assert!(
+            matches!(result, Err(KiraError::Git(_))),
+            "the pull went on, or failed with another code: {result:?}"
+        );
+        assert!(
+            !local1.workdir().unwrap().join("c.txt").exists(),
+            "checkout wrote the worktree"
+        );
+    }
+
+    #[test]
+    fn test_pull_of_a_branch_deleted_on_the_remote_prunes_it_when_the_remote_says_so() {
+        let (_d1, local1, _bare, _d2, branch, _oid_c) = pulled_branch_deleted_on_the_remote();
+        let head_before = local1.head().unwrap().target();
+        set_bool(&local1, "remote.origin.prune", true);
+        let result = pull(&local1, "origin", &branch, |_| {});
+        assert_eq!(
+            local1.head().unwrap().target(),
+            head_before,
+            "the branch moved to the deleted branch's last commit"
+        );
+        assert_pruned_and_refused(&local1, &branch, result);
+    }
+
+    #[test]
+    fn test_pull_of_a_branch_deleted_on_the_remote_prunes_it_by_fetch_prune_too() {
+        let (_d1, local1, _bare, _d2, branch, _oid_c) = pulled_branch_deleted_on_the_remote();
+        let head_before = local1.head().unwrap().target();
+        set_bool(&local1, "fetch.prune", true);
+        let result = pull(&local1, "origin", &branch, |_| {});
+        assert_eq!(
+            local1.head().unwrap().target(),
+            head_before,
+            "the branch moved to the deleted branch's last commit"
+        );
+        assert_pruned_and_refused(&local1, &branch, result);
+    }
+
+    #[test]
+    fn test_pull_keeps_the_tracking_ref_when_the_remote_turns_fetch_prune_off() {
+        // remote.<name>.prune 有設就不看 fetch.prune（同 libgit2 的 lookup_remote_prune_config）
+        let (_d1, local1, _bare, _d2, branch, _oid_c) = pulled_branch_deleted_on_the_remote();
+        set_bool(&local1, "fetch.prune", true);
+        set_bool(&local1, "remote.origin.prune", false);
+        let _ = pull(&local1, "origin", &branch, |_| {});
+        let tracking = format!("refs/remotes/origin/{branch}");
+        assert!(
+            local1.find_reference(&tracking).is_ok(),
+            "{tracking} was pruned"
+        );
+    }
+
+    #[test]
+    fn test_pull_refused_at_the_local_section_does_not_prune() {
+        // prune 刪 ref，是寫本機：放在守衛裡，被擋下就不做
+        let (_d1, local1, _bare, _d2, branch, oid_c) = pulled_branch_deleted_on_the_remote();
+        set_bool(&local1, "remote.origin.prune", true);
+        let result = super::pull(
+            &local1,
+            "origin",
+            &branch,
+            |_| {},
+            || -> Result<()> { Err(KiraError::Cancelled) },
+            &Credentials::none(),
+        );
+        assert!(matches!(result, Err(KiraError::Cancelled)), "{result:?}");
+        let tracking = format!("refs/remotes/origin/{branch}");
+        assert_eq!(
+            local1.find_reference(&tracking).map(|r| r.target()).ok(),
+            Some(Some(oid_c)),
+            "{tracking} was pruned before the local section"
+        );
+    }
+
+    #[test]
+    fn test_push_refused_at_the_local_section_does_not_write_the_upstream() {
+        let (_d, repo) = init_test_repo_with_config();
+        let bare_dir = init_bare_remote();
+        add_origin_remote(&repo, &bare_dir);
+        commit_in(&repo, "a.txt", "A", "A");
+        let branch = current_branch(&repo);
+        let outcome = super::push(
+            &repo,
+            "origin",
+            &branch,
+            true,
+            |_| {},
+            || -> Result<()> { Err(KiraError::Cancelled) },
+            &Credentials::none(),
+        )
+        .unwrap();
+        assert_eq!(outcome.upstream_set, Some(false));
+        assert!(
+            !has_upstream_config(&repo, &branch),
+            "the upstream was written"
+        );
+        // push 本身完成了：遠端有這個分支
+        let bare = Repository::open_bare(bare_dir.path()).unwrap();
+        assert!(bare.find_reference(&format!("refs/heads/{branch}")).is_ok());
+    }
+
+    #[test]
+    fn test_pull_keeps_its_local_guard_until_the_branch_has_moved() {
+        let (_d1, local1, _bare, _d2, branch, oid_c) = behind_by_two();
+        let git_dir = local1.path().to_path_buf();
+        let branch_ref = format!("refs/heads/{branch}");
+        let seen = Arc::new(std::sync::Mutex::new(None));
+        let seen_in_guard = Arc::clone(&seen);
+        super::pull(
+            &local1,
+            "origin",
+            &branch,
+            |_| {},
+            move || {
+                Ok(OnDrop(move || {
+                    let repo = Repository::open(&git_dir).unwrap();
+                    *seen_in_guard.lock().unwrap() =
+                        repo.find_reference(&branch_ref).unwrap().target();
+                }))
+            },
+            &Credentials::none(),
+        )
+        .unwrap();
+        assert_eq!(
+            *seen.lock().unwrap(),
+            Some(oid_c),
+            "the guard was dropped before the branch moved"
+        );
+    }
+
+    #[test]
+    fn test_push_keeps_its_local_guard_until_the_upstream_is_written() {
+        let (_d, repo) = init_test_repo_with_config();
+        let bare_dir = init_bare_remote();
+        add_origin_remote(&repo, &bare_dir);
+        commit_in(&repo, "a.txt", "A", "A");
+        let branch = current_branch(&repo);
+        let git_dir = repo.path().to_path_buf();
+        let branch_in_guard = branch.clone();
+        let seen = Arc::new(std::sync::Mutex::new(None));
+        let seen_in_guard = Arc::clone(&seen);
+        let outcome = super::push(
+            &repo,
+            "origin",
+            &branch,
+            true,
+            |_| {},
+            move || {
+                Ok(OnDrop(move || {
+                    let repo = Repository::open(&git_dir).unwrap();
+                    *seen_in_guard.lock().unwrap() =
+                        Some(has_upstream_config(&repo, &branch_in_guard));
+                }))
+            },
+            &Credentials::none(),
+        )
+        .unwrap();
+        assert_eq!(outcome.upstream_set, Some(true));
+        assert_eq!(
+            *seen.lock().unwrap(),
+            Some(true),
+            "the guard was dropped before the upstream was written"
         );
     }
 }

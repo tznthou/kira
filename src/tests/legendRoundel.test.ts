@@ -3,7 +3,7 @@ import { computeRoutes } from "@/lib/routeMap";
 import { legendRoundel, type RoundelLook } from "@/lib/rowRefs";
 import { fixtureFor } from "@/dev/fidelity/states";
 
-// 側欄每列的圓標 = 基準畫出來的樣子（Phase 5 5a step 7）。參照值是 2026-10-11 在 WKWebView 讀基準的側欄
+// 側欄每列的圓標 = 基準畫出來的樣子（Phase 5 5a）。參照值是 2026-10-11 在 WKWebView 讀基準的側欄
 // （mockup 工作副本：?on= 已在 state 之後、loading 是骨架圓點；讀法 `mockup/tools/sidebar-dump.js`
 // 的 class、字母、--l），不是手推。格式：solid:T:rokusho / hollow:… / lodge::trunk / hollow.lodge::… /
 // beyond（虛線圈）/ -（骨架圓點）
@@ -102,9 +102,9 @@ const REFERENCE: Array<[label: string, on: string | null, states: string[], rows
   ],
   ["young", null, ["young"], ["L main solid:M:trunk"]],
   ["empty", null, ["empty"], []],
-  // graph 還沒回來：名字已讀到，圓標等路線圖（Q-L）
+  // graph 還沒回來：名字已讀到，圓標等路線圖
   ["loading", null, ["loading"], DEFAULT.map((r) => r.replace(/ \S+$/, " -"))],
-  // 視窗外的分支被 checkout：拿 HEAD 的字母 T 與偏好色（決策 D），feat/t15g-graph-density 讓出 T 變 G
+  // 視窗外的分支被 checkout：拿 HEAD 的字母 T 與偏好色，feat/t15g-graph-density 讓出 T 變 G
   [
     "onBeyond",
     "feat/t9d-watcher",

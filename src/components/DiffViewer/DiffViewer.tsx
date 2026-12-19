@@ -7,7 +7,7 @@ import { LimitStrips } from "./Strips";
 
 interface DiffViewerProps {
   repoId: string | null;
-  /** 空 repo（HEAD 在分支上、還沒有 commit）：沒有站可選，空狀態換專用文案、不提鍵盤（E9） */
+  /** 空 repo（HEAD 在分支上、還沒有 commit）：沒有站可選，空狀態換專用文案、不提鍵盤 */
   unborn: boolean;
 }
 
@@ -64,12 +64,12 @@ function DiffPicture() {
 }
 
 /**
- * diff 區（v8 基準 renderDiff，Phase 5 5b）：`#diff` 是捲動區，也是 Retry 之後焦點停的地方（Q-F，
- * `role=region` + 名字 + `tabindex=-1`，不畫焦點框）。沒有選取 → 空狀態（空 repo 換文案，E9）；讀取中 → 骨架；
- * 讀不到 → 一行結論 + Retry；沒有檔 → E2；有檔 → 條（E3 / E4）+ 每個檔（FileDiff）。換成新的結果時捲回頂端、
+ * diff 區（v8 基準 renderDiff，Phase 5 5b）：`#diff` 是捲動區，也是 Retry 之後焦點停的地方（
+ * `role=region` + 名字 + `tabindex=-1`，不畫焦點框）。沒有選取 → 空狀態（空 repo 換文案）；讀取中 → 骨架；
+ * 讀不到 → 一行結論 + Retry；沒有檔 → 一條說明這個 commit 沒改任何檔；有檔 → 條（檔數截斷、超過顯示上限收合的檔）+ 每個檔（FileDiff）。換成新的結果時捲回頂端、
  * 重播進場（`.enter`），同基準。
  *
- * B1 照舊：目前的選取回 CANCELLED 重送（最多 5 次）；按住方向鍵時大 diff 等放開才畫；選取換了先畫骨架、
+ * 讀取規則照舊：目前的選取回 CANCELLED 重送（最多 5 次）；按住方向鍵時大 diff 等放開才畫；選取換了先畫骨架、
  * 不留上一筆；effect 結束就作廢晚到的結果
  */
 export function DiffViewer({ repoId, unborn }: DiffViewerProps) {
@@ -127,7 +127,7 @@ export function DiffViewer({ repoId, unborn }: DiffViewerProps) {
   }, [repoId, selectedCommit, attempt]);
 
   // 新的結果（檔、沒有檔、讀不到）：捲回頂端、重播進場（基準對 #diff 拿掉再加上 .enter）。
-  // Retry 之後又讀不到、焦點還在 #diff 上 → 交給新的 Retry；讀取中使用者把焦點移走了就不動（Q-F）
+  // Retry 之後又讀不到、焦點還在 #diff 上 → 交給新的 Retry；讀取中使用者把焦點移走了就不動
   useLayoutEffect(() => {
     const el = diffRef.current;
     if (!el || (state.kind !== "data" && state.kind !== "error")) return;

@@ -8,8 +8,8 @@ import { useThemeStore } from "@/stores/themeStore";
 import { useAuthStore } from "@/stores/authStore";
 import { focusBack } from "@/lib/focusBack";
 
-// 右欄的 tabs（Phase 5c step 3，照基準）：tablist + 兩個 tab（roving tabIndex）+ 兩個 tabpanel；←→ 換 tab、
-// 焦點跟著走、到頭繞回；進來的 panel 重播 .enter；PR 面板藏起來不 unmount（§4：watcher 不重抓 PR）。
+// 右欄的 tabs（Phase 5c，照基準）：tablist + 兩個 tab（roving tabIndex）+ 兩個 tabpanel；←→ 換 tab、
+// 焦點跟著走、到頭繞回；進來的 panel 重播 .enter；PR 面板藏起來不 unmount（watcher 不重抓 PR）。
 // render 整個 App，只覆寫會碰後端的函式（同 appNotice）
 vi.mock("@/lib/tauri", async () => {
   const actual = await vi.importActual<typeof import("@/lib/tauri")>("@/lib/tauri");
@@ -76,7 +76,7 @@ function openRepoInStore() {
     loading: false,
     commitLoading: false,
     refreshing: false,
-    pushPull: { op: null, repoId: null, percent: null },
+    pushPull: { op: null, repoId: null, percent: null, opId: 0 },
     aheadBehind: null,
     aheadBehindRequestId: 0,
   });
@@ -128,7 +128,7 @@ describe("App: the right pane's tabs", () => {
     expect([changes.getAttribute("aria-selected"), prs.getAttribute("aria-selected")]).toEqual(["true", "false"]);
     // roving tabIndex：Tab 鍵進來落在選中的那個
     expect([changes.tabIndex, prs.tabIndex]).toEqual([0, -1]);
-    // 每個 tab 指著自己的 panel，panel 由 tab 命名、可以接焦點（Retry 之後焦點落在這裡，Q-F）
+    // 每個 tab 指著自己的 panel，panel 由 tab 命名、可以接焦點（Retry 之後焦點落在這裡）
     for (const [tab, id] of [[changes, "panel-changes"], [prs, "panel-prs"]] as const) {
       expect(tab.getAttribute("aria-controls")).toBe(id);
       const p = panel(container, id);
@@ -178,7 +178,7 @@ describe("App: the right pane's tabs", () => {
     expect(panel(container, "panel-changes").classList.contains("enter")).toBe(true);
   });
 
-  // 站牌提示 × 之後焦點還給一個藏在別的分頁裡的元素：退回那一格的 tab（5a step 4、G7 的 focusBack 靠
+  // 站牌提示 × 之後焦點還給一個藏在別的分頁裡的元素：退回那一格的 tab（5a 的 focusBack 靠
   // [role=tabpanel] + aria-controls + hidden 屬性；舊的右欄三樣都沒有，退回在右欄從沒生效過）
   it("test_paneTabs_focusBack_intoTheHiddenPanel_landsOnItsTab", () => {
     const { container } = render(<App />);
@@ -188,7 +188,7 @@ describe("App: the right pane's tabs", () => {
     expect(document.activeElement?.id).toBe("tab-prs");
   });
 
-  // §4 保護清單：PR 面板藏起來不 unmount——換 tab 不重抓 GitHub。守的是舊行為：用按鈕文字找 tab，
+  // 保護清單：PR 面板藏起來不 unmount——換 tab 不重抓 GitHub。守的是舊行為：用按鈕文字找 tab，
   // 新舊兩版都找得到（舊版沒有 role=tab），兩版都要綠
   it("test_paneTabs_switching_doesNotRemountThePullRequests", async () => {
     const { container } = render(<App />);

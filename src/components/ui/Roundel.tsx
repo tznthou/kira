@@ -3,7 +3,7 @@ import type { LineColor } from "@/lib/routeMap";
 
 /**
  * 路線的字母圓標（v8 `.rd`，基準 `roundel()`）：remote 空心；寄宿（沒有自己的線）空心無字，`--l` 是它停靠
- * 那條線的色；tip 不在載入的視窗內 = 虛線圈、不上色（決策 C）。只是裝飾，名字由旁邊的文字講
+ * 那條線的色；tip 不在載入的視窗內 = 虛線圈、不上色。只是裝飾，名字由旁邊的文字講
  */
 export function Roundel({
   color,
@@ -35,7 +35,7 @@ export function Roundel({
   );
 }
 
-/** 路線圖還沒回來時圓標的位置（Phase 5 Q-L，基準 `SK_ROUNDEL`）：骨架圓點，同 `.rd` 尺寸 */
+/** 路線圖還沒回來時圓標的位置（Phase 5，基準 `SK_ROUNDEL`）：骨架圓點，同 `.rd` 尺寸 */
 export function RoundelSkeleton() {
   return (
     <span className="sk sk-rd" aria-hidden="true">

@@ -13,7 +13,7 @@ export const PHASE_LABEL: Record<ClonePhase, string> = {
 // different totals (bytes/objects vs files), so raw current/total snaps
 // from 100% back to 0% at phase boundaries.
 // Accumulate weighted: 80% Receiving + 5% Resolving + 15% CheckingOut
-// (close to plan v3's 75/5/20; revisit after dev smoke on a large repo).
+// (close to the planned 75/5/20; revisit after dev smoke on a large repo).
 const PHASE_WEIGHTS: Record<ClonePhase, { base: number; span: number }> = {
   Receiving: { base: 0, span: 0.8 },
   Resolving: { base: 0.8, span: 0.05 },

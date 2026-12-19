@@ -184,3 +184,89 @@ describe("Topbar", () => {
     row.remove();
   });
 });
+
+// 你的線上的小金箔（基準的 push）：按下時量一次線長、決定要不要跑，每個進度事件放一次位置
+// （translateX = 進度 × (線寬 − 18)，取一位小數，同基準），結束時淡出、240ms 後歸位。有人要求減少動態就不跑
+describe("Topbar: the flake rides your line while a push runs", () => {
+  const REPO = "AAAAAAAAAAAAAAAAAAAAA";
+  const IDLE = { op: null, repoId: null, percent: null, opId: 0 };
+  const carriage = (c: HTMLElement) => c.querySelector<SVGSVGElement>("#carriage")!;
+  const push = (percent: number | null, repoId = REPO, op: "push" | "pull" = "push") =>
+    act(() => useRepoStore.setState({ pushPull: { op, repoId, percent, opId: 1 } }));
+
+  beforeEach(() => {
+    mockedHomeDir.mockReset();
+    mockedHomeDir.mockResolvedValue(fx.HOME);
+    useNoticeStore.setState({ notice: null });
+    useRepoStore.setState({ repoId: REPO, pushPull: IDLE });
+    // 線寬 218：線長 200，40% 在 80px
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(218);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("test_carriage_pushHere_ridesToEachProgressStep", () => {
+    const { container } = renderTopbar();
+    expect(carriage(container).classList.contains("run")).toBe(false);
+    push(40);
+    expect(carriage(container).classList.contains("run")).toBe(true);
+    expect(carriage(container).style.transform).toBe("translateX(80.0px)");
+    push(75);
+    expect(carriage(container).style.transform).toBe("translateX(150.0px)");
+  });
+
+  it("test_carriage_beforeTheFirstProgressEvent_waitsAtTheStart", () => {
+    // 小 packfile 可能整段都沒有進度事件：同標籤的 0%
+    const { container } = renderTopbar();
+    push(null);
+    expect(carriage(container).classList.contains("run")).toBe(true);
+    expect(carriage(container).style.transform).toBe("translateX(0.0px)");
+  });
+
+  it("test_carriage_whenThePushEnds_fadesThenGoesHomeAfter240ms", () => {
+    const { container } = renderTopbar();
+    push(60);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => useRepoStore.setState({ pushPull: IDLE }));
+    expect(carriage(container).classList.contains("run")).toBe(false);
+    // 淡出的那段留在原處
+    act(() => void vi.advanceTimersByTime(239));
+    expect(carriage(container).style.transform).toBe("translateX(120.0px)");
+    act(() => void vi.advanceTimersByTime(1));
+    expect(carriage(container).getAttribute("style")).toBeNull();
+  });
+
+  it("test_carriage_aNewPushRightAfterOne_startsFromItsOwnProgress", () => {
+    // 上一趟的歸位還沒到就又按：不讓舊的計時器把這一趟拉回起點
+    const { container } = renderTopbar();
+    push(100);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    act(() => useRepoStore.setState({ pushPull: IDLE }));
+    push(10);
+    act(() => void vi.advanceTimersByTime(300));
+    expect(carriage(container).classList.contains("run")).toBe(true);
+    expect(carriage(container).style.transform).toBe("translateX(20.0px)");
+  });
+
+  it("test_carriage_reducedMotion_staysPut", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) => ({ matches: query.includes("reduce"), media: query }) as MediaQueryList,
+    );
+    const { container } = renderTopbar();
+    push(40);
+    expect(carriage(container).classList.contains("run")).toBe(false);
+    expect(carriage(container).style.transform).toBe("");
+  });
+
+  it("test_carriage_aPullOrAPushInAnotherRepo_doesNotRide", () => {
+    const { container } = renderTopbar();
+    push(40, REPO, "pull");
+    expect(carriage(container).classList.contains("run")).toBe(false);
+    push(40, "BBBBBBBBBBBBBBBBBBBBB");
+    expect(carriage(container).classList.contains("run")).toBe(false);
+  });
+});

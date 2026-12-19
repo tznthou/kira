@@ -8,8 +8,8 @@ import { useThemeStore } from "@/stores/themeStore";
 import { useAuthStore } from "@/stores/authStore";
 
 // 空 repo（git init 後還沒 commit）：站牌寫「You are on (M) main · No commits yet」、Pull / Push 的理由是
-// 「No commits yet」；第一筆 commit 之後兩處馬上換掉，不等 watcher 觸發的 refresh（v8 0b graph 狀態 §1、
-// Phase 4 計畫 0.4 #5）。render 整個 App，tauri.ts 只覆寫會碰後端的函式（同 appNotice.test.tsx）
+// 「No commits yet」；第一筆 commit 之後兩處馬上換掉，不等 watcher 觸發的 refresh
+// （Phase 4）。render 整個 App，tauri.ts 只覆寫會碰後端的函式（同 appNotice.test.tsx）
 vi.mock("@/lib/tauri", async () => {
   const actual = await vi.importActual<typeof import("@/lib/tauri")>("@/lib/tauri");
   return {
@@ -110,7 +110,7 @@ function openUnbornRepo() {
     loading: false,
     commitLoading: false,
     refreshing: false,
-    pushPull: { op: null, repoId: null, percent: null },
+    pushPull: { op: null, repoId: null, percent: null, opId: 0 },
     aheadBehind: NO_UPSTREAM,
     aheadBehindRequestId: 0,
   });

@@ -7,7 +7,7 @@ import { useNoticeStore } from "@/stores/noticeStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { useAuthStore } from "@/stores/authStore";
 
-// 站牌失敗提示的生命週期（v8 0b §3、Phase 3 計畫 step 5）：誰寫入、誰清掉、誰不能清。
+// 站牌失敗提示的生命週期（Phase 3）：誰寫入、誰清掉、誰不能清。
 // render 整個 App：tauri.ts 用真實作，只覆寫會碰後端的函式。homeDir 沒覆寫 → 非 Tauri 環境
 // reject → 站牌走退回路徑（完整路徑），這裡不關心。
 const h = vi.hoisted(() => ({
@@ -121,7 +121,7 @@ function openRepoInStore() {
     loading: false,
     commitLoading: false,
     refreshing: false,
-    pushPull: { op: null, repoId: null, percent: null },
+    pushPull: { op: null, repoId: null, percent: null, opId: 0 },
     aheadBehind: SYNCED,
     aheadBehindRequestId: 0,
   });
@@ -130,6 +130,9 @@ function openRepoInStore() {
 }
 
 const topbarText = (c: HTMLElement) => c.querySelector(".topbar #notice-text")?.textContent ?? null;
+// 側欄的 Clone（Clone 對話框裡也有一顆同名的）
+const sidebarClone = (c: HTMLElement) =>
+  Array.from(c.querySelectorAll<HTMLButtonElement>(".sidebar button")).find((b) => b.textContent === "Clone")!;
 const hasNotice = (c: HTMLElement) => c.querySelector(".topbar")?.classList.contains("has-notice") ?? false;
 
 describe("App: the station sign's notice", () => {
@@ -307,6 +310,8 @@ describe("App: the station sign's notice", () => {
     fireEvent.click(real.getByRole("button", { name: /Push/ }));
     await waitFor(() => expect(topbarText(real.container)).toBe("Push rejected. Pull first."));
     await waitFor(() => expect(useRepoStore.getState().pushPull.op).toBeNull());
+    // push 跑過：金箔淡出、240ms 後歸位（拿掉行內的位置），等它回到起點再比
+    await waitFor(() => expect(real.container.querySelector("#carriage")!.getAttribute("style")).toBeNull());
     expect(real.container.querySelectorAll(".topbar [role=alert]")).toHaveLength(1);
     const realHtml = real.container.querySelector(".topbar")!.outerHTML;
     cleanup();
@@ -317,6 +322,74 @@ describe("App: the station sign's notice", () => {
     await waitFor(() => expect(direct.container.querySelector(".st-path")?.textContent).toBe("/tmp/repo"));
     act(() => useNoticeStore.getState().show({ title: "Push rejected.", detail: "Pull first.", from: "push" }));
     expect(direct.container.querySelector(".topbar")!.outerHTML).toBe(realHtml);
+  });
+
+  // 站牌提示浮在全窗對話框的遮罩上（不分色調）：× 之後焦點交回對話框，不還給遮罩底下出錯的那顆——還給它的話，
+  // 鍵盤焦點離開對話框，再按 Enter 就在 Clone 開著時又推一次
+  // 交給對話框本身、不是第一個能按的元素：clone 進行中那是 Cancel clone，再按一下 Enter 就取消了
+  it("test_appNotice_dismissAboveADialog_handsTheFocusToTheDialog_notTheButtonUnderTheVeil", async () => {
+    let reject!: (e: unknown) => void;
+    mocked.pushBranch.mockReturnValue(new Promise((_, rej) => (reject = rej)));
+    const { container, getByRole } = render(<App />);
+    fireEvent.click(getByRole("button", { name: /Push/ }));
+    await waitFor(() => expect(mocked.pushBranch).toHaveBeenCalled());
+    // push 進行中打開 Clone，push 才失敗
+    fireEvent.click(sidebarClone(container));
+    await act(async () => reject({ code: "REJECTED" }));
+    await waitFor(() => expect(topbarText(container)).toBe("Push rejected. Pull first."));
+    const x = container.querySelector<HTMLButtonElement>("#notice-x")!;
+    x.focus();
+    fireEvent.click(x);
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'));
+  });
+
+  it("test_appNotice_dismissWithoutAnOriginAboveADialog_alsoHandsTheFocusToTheDialog", async () => {
+    const { container } = render(<App />);
+    fireEvent.click(sidebarClone(container));
+    act(() => useNoticeStore.getState().show({ title: "Refresh failed." }));
+    const x = container.querySelector<HTMLButtonElement>("#notice-x")!;
+    x.focus();
+    fireEvent.click(x);
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'));
+  });
+
+  it("test_appNotice_dismissAboveADialogDuringAClone_leavesTheFocusOffCancelClone", async () => {
+    let reject!: (e: unknown) => void;
+    mocked.pushBranch.mockReturnValue(new Promise((_, rej) => (reject = rej)));
+    mocked.pickCloneDest.mockResolvedValue({ dest: "/tmp/dest" });
+    mocked.cloneStart.mockResolvedValue({ clone_id: "c1" });
+    const { container, getByRole, getByText, getByPlaceholderText } = render(<App />);
+    fireEvent.click(getByRole("button", { name: /Push/ }));
+    await waitFor(() => expect(mocked.pushBranch).toHaveBeenCalled());
+    fireEvent.click(sidebarClone(container));
+    fireEvent.change(getByPlaceholderText("https://github.com/owner/repo.git"), {
+      target: { value: "https://github.com/octocat/Hello-World.git" },
+    });
+    fireEvent.click(getByText("Choose folder..."));
+    await waitFor(() => expect(getByText("/tmp/dest")).toBeTruthy());
+    await act(async () => fireEvent.click(within(document.querySelector<HTMLElement>('[role="dialog"]')!).getByText("Clone")));
+    await waitFor(() => expect(getByText("Cancel clone")).toBeTruthy());
+    await act(async () => reject({ code: "REJECTED" }));
+    await waitFor(() => expect(topbarText(container)).toBe("Push rejected. Pull first."));
+    const x = container.querySelector<HTMLButtonElement>("#notice-x")!;
+    x.focus();
+    fireEvent.click(x);
+    expect(document.activeElement).toBe(document.querySelector('[role="dialog"]'));
+    expect(document.activeElement).not.toBe(getByText("Cancel clone"));
+  });
+
+  // 裝置碼的對話框也是全窗遮罩：一樣交回它，不還給遮罩底下的 Push
+  it("test_appNotice_dismissAboveTheDeviceCodeDialog_handsTheFocusToTheDialog", async () => {
+    const { container, findByText } = render(<App />);
+    act(() => useAuthStore.getState().setDeviceFlow(FLOW));
+    await findByText("ABCD-1234");
+    act(() => useNoticeStore.getState().show({ title: "Push rejected.", detail: "Pull first.", from: "push" }));
+    const x = container.querySelector<HTMLButtonElement>("#notice-x")!;
+    x.focus();
+    fireEvent.click(x);
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("ABCD-1234");
+    expect(document.activeElement).toBe(dialog);
   });
 
   // device code 對話框在 App root：站牌整條是拖曳區，放在裡面 code 與網址選不了字

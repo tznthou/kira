@@ -292,10 +292,20 @@ export function commit(
   });
 }
 
-// commit 失敗 → 站牌提示的文案（v8 0b P5 §3）：只有身分缺失有下一步，其他只寫結論（同殼層）。
+/** 寫入類指令拿不到 repo 的寫入鎖：正式程式裡只有 push / pull 會拿著它（傳輸在背景執行緒上跑，這時按的寫入不排隊、
+ *  直接回 REPO_BUSY）。stage、commit、分支操作的失敗句都接這個：標題照各處原本的「<動作> failed.」，說明一律
+ *  `REPO_BUSY_DETAIL`（1200px、未登入的站牌配最長的標題「Unstage all failed.」放得下，notice-fit.js 實測） */
+export function isRepoBusy(err: unknown): boolean {
+  return (err as { code?: unknown } | null)?.code === "REPO_BUSY";
+}
+
+export const REPO_BUSY_DETAIL = "Wait for the push or pull.";
+
+// commit 失敗 → 站牌提示的文案：身分缺失與 repo 忙碌有下一步，其他只寫結論（同殼層）。
 // 元件層不解碼錯誤碼，集中在這裡（CLAUDE.md「錯誤處理統一在 src/lib/tauri.ts」）
 export function commitNotice(err: unknown): { title: string; detail: string } {
   const code = (err as { code?: string } | null)?.code;
+  if (isRepoBusy(err)) return { title: "Commit failed.", detail: REPO_BUSY_DETAIL };
   return { title: "Commit failed.", detail: code === "GIT_IDENTITY_MISSING" ? "Set your git name and email." : "" };
 }
 
@@ -370,7 +380,29 @@ export function pullBranch(
   });
 }
 
-// push / pull 失敗 → 站牌提示的文案（v8 0b §3）。verb 照按鈕上的字（沒有 upstream 時是 Publish）；
+// --- 關視窗時有傳輸在跑（後端擋下第一次關閉、等傳輸結束才關）---
+
+/** transport:close-pending / transport:close-ready 的 payload：這一輪的序號 */
+export interface CloseRoundEvent {
+  close_id: number;
+}
+
+/** transport:close-cancelled 的 payload：以失敗結束、取消了等待中關閉的是哪一種 */
+export interface CloseCancelledEvent {
+  op: "push" | "pull" | "clone";
+}
+
+/** 等待提示不見了（Keep open、使用者發起的操作、失敗句蓋過去…）：取消那一輪的自動關。後端只清同一輪 */
+export function cancelPendingClose(closeId: number): Promise<void> {
+  return invoke<void>("app_cancel_close", { close_id: closeId });
+}
+
+/** 站牌還是那一輪的等待提示：確認自動關。後端在鎖裡重查（同一輪、全部結束、還沒決定結束）才結束 */
+export function confirmClose(closeId: number): Promise<void> {
+  return invoke<void>("app_close_now", { close_id: closeId });
+}
+
+// push / pull 失敗 → 站牌提示的文案。verb 照按鈕上的字（沒有 upstream 時是 Publish）；
 // 元件層不解碼錯誤碼（同 commitNotice）
 export function transportErrorNotice(
   verb: "Push" | "Publish" | "Pull",
@@ -526,7 +558,7 @@ export function pickCloneDest(): Promise<PickCloneDestResult | null> {
 // Sync rejects (Promise 直接 reject)：
 //   INVALID_URL / INVALID_PATH / DEST_EXISTS / CLONE_IN_PROGRESS
 //   / INSUFFICIENT_DISK_SPACE — 這些不會發 clone:done，UI 必須 try/catch
-//   invoke 把錯誤路徑接住（Codex/Gemini SOP finding #2，雙重 error 路徑）。
+//   invoke 把錯誤路徑接住（雙重 error 路徑）。
 //
 // Async settle (透過 clone:done event)：
 //   AUTH_FAILED / NETWORK_ERROR / CANCELLED / CLONE_FAILED + 任何來自 clone
@@ -620,7 +652,7 @@ export interface CloneErrorUI {
 //
 // 5min lock 過期專屬：INVALID_PATH 在 sync reject 階段最常見的觸發是 dest
 // 從 PendingCloneDestLock expire（5 min lifetime），UI 該引導 re-pick 而非
-// 怪罪 user。對應 plan v3 「5min lock 過期 UX」段。
+// 怪罪 user。
 export function mapCloneError(err: unknown): CloneErrorUI {
   const code =
     typeof err === "object" && err !== null && "code" in err

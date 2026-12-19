@@ -3,7 +3,7 @@ import { useNoticeStore, SHELL_NOTICES, type NoticeTarget } from "@/stores/notic
 import { githubStartDeviceFlow } from "@/lib/tauri";
 
 /**
- * Connect GitHub：站牌角落的帳號鈕與 PR 分頁的按鈕共用同一個動作（0b P5 §3.1 D2，Phase 5c step 8）。
+ * Connect GitHub：站牌角落的帳號鈕與 PR 分頁的按鈕共用同一個動作（Phase 5c）。
  * 開 device flow（對話框由 App root 畫）；失敗回到未登入（同基準）、提示在站牌、× 後焦點回實際按的那顆。
  * 已經登入、或已經在連線中就不動：PR 分頁的「未登入」是上一次讀的結果，可能比登入狀態晚一步
  */

@@ -419,7 +419,7 @@ index abc..def 100644
         assert_eq!(result.files[0].hunks[1].old_start, 10);
     }
 
-    // ---- hunk 標頭的函式名（Phase 5 B2）：跟 git 路徑同一套清理 ----
+    // ---- hunk 標頭的函式名（Phase 5）：跟 git 路徑同一套清理 ----
 
     #[test]
     fn test_parse_hunk_context() {
@@ -443,7 +443,7 @@ index abc..def 100644
 
     #[test]
     fn test_parse_hunk_context_is_cleaned_like_the_git_path() {
-        // GitHub 的 patch 不截函式名（V4：88 行裡 4 行超過 100 字元）：最多 80 字元，控制字元換成空白
+        // GitHub 的 patch 不截函式名（實測 88 行裡 4 行超過 100 字元）：最多 80 字元，控制字元換成空白
         let name = format!("fn \x1b[1m{}() {{", "字".repeat(100));
         let diff = format!(
             "diff --git a/a.rs b/a.rs\nindex abc..def 100644\n--- a/a.rs\n+++ b/a.rs\n@@ -10 +10 @@ {name}\n-x\n+y\n"

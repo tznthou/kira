@@ -5,19 +5,10 @@ import {
   formatProgressStatus,
 } from "@/lib/cloneProgress";
 import { useCloneFlow } from "@/hooks/useCloneFlow";
+import { useNoticeStore } from "@/stores/noticeStore";
 import { Button } from "@/components/ui/Button";
 import { TitleBarDragStrip } from "@/components/ui/TitleBarDragStrip";
-
-// Focus-trap selector mirrors BranchList/dialogs.tsx — exclude tabindex=-1
-// so the overlay dismiss button doesn't get into the cycle.
-function getFocusables(container: HTMLElement): HTMLElement[] {
-  const sel =
-    'button:not([disabled]),input:not([disabled]),select:not([disabled]),' +
-    'textarea:not([disabled]),[href],[tabindex]';
-  return Array.from(container.querySelectorAll<HTMLElement>(sel)).filter(
-    (el) => el.tabIndex !== -1,
-  );
-}
+import { escBelongsToNotice, getFocusables, trapTab } from "@/lib/dialogKeys";
 
 export interface CloneRepoModalProps {
   open: boolean;
@@ -94,34 +85,21 @@ export function CloneRepoModal({ open, onClose, onOpened }: CloneRepoModalProps)
   }, [open]);
 
   // Keyboard handlers: ESC closes (unless picker active), Tab cycles focus.
+  // 站牌的等待提示浮在遮罩上時 Keep open 也在循環裡；焦點在提示上時 Esc 是給提示的——這裡的關閉 = 取消 clone，
+  // 待關照樣留著、push 跑完照樣自動關，跟使用者的意思相反（dialogKeys）
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         // isPickingDestRef guard — OS folder picker has its own ESC; don't
         // double-fire.
-        if (isPickingDestRef.current) return;
+        if (isPickingDestRef.current || escBelongsToNotice()) return;
         handleCloseRequest();
         return;
       }
       if (e.key !== "Tab") return;
       const dialog = dialogRef.current;
-      if (!dialog) return;
-      const focusables = getFocusables(dialog);
-      if (focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement;
-      if (!dialog.contains(active)) {
-        e.preventDefault();
-        first.focus();
-      } else if (e.shiftKey && active === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
+      if (dialog) trapTab(e, dialog);
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
@@ -149,6 +127,8 @@ export function CloneRepoModal({ open, onClose, onOpened }: CloneRepoModalProps)
     // canStart already enforces dest !== null; the explicit null-check
     // here narrows TS so we can pass `dest` to start() without `!`.
     if (!canStart || dest === null) return;
+    // 開始 clone = 使用者要繼續做事：等待中的關閉跟著取消（後端在 clone 准入時也會清掉待關）
+    useNoticeStore.getState().clearWaiting();
     start(trimmedUrl, dest);
   }, [canStart, dest, start, trimmedUrl]);
 
@@ -195,7 +175,9 @@ export function CloneRepoModal({ open, onClose, onOpened }: CloneRepoModalProps)
       role="dialog"
       aria-modal="true"
       aria-label="Clone repository"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-app-bg/70"
+      // 站牌提示的 × / Keep open 把焦點交回這裡（focusBack）：可以程式聚焦、不進 Tab 循環，不畫整窗的焦點框
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-app-bg/70 outline-none"
     >
       <button
         type="button"
@@ -260,7 +242,7 @@ export function CloneRepoModal({ open, onClose, onOpened }: CloneRepoModalProps)
               >
                 {progressPct !== null ? (
                   <div
-                    className="h-full bg-accent transition-[width] duration-150"
+                    className="h-full bg-accent transition-[width] duration-150 ease-out"
                     style={{ width: `${progressPct * 100}%` }}
                   />
                 ) : (

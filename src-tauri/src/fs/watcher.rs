@@ -1,7 +1,7 @@
 //! T9d 檔案系統 watcher：偵測 repo 的 `.git/` 被外部（terminal CLI / 其他工具）改動，
 //! debounce 合併連續 event 後 emit `repo:external-change`，讓前端自動 refresh。
 //!
-//! 設計（方案 B+，經多方案評估 + 計畫審視定案）：
+//! 設計（經多方案評估後選定）：
 //! - **selective watch**：non-recursive watch gitdir root（HEAD/index/FETCH_HEAD/packed-refs/
 //!   config…）+ recursive watch `refs/`（branch commit 動的是 refs/heads/*，不是 HEAD）。
 //!   明確不 watch `objects/`（fetch/commit 海量 object writes 會撐爆 event queue）。
@@ -75,14 +75,14 @@ impl RepoWatcher {
 
         // gitdir root 涵蓋 HEAD/index/FETCH_HEAD/... 是必要 target；若所有 target 都
         // watch 失敗（FSEvents/inotify 資源不足等），watcher 形同 inert → 回 Err 讓 caller
-        // graceful degrade（focus 補刷兜底），不回 Ok 裝成功（健全性審查）。
+        // graceful degrade（focus 補刷兜底），不回 Ok 裝成功。
         let mut watched_any = false;
         let mut first_err = None;
         for (path, mode) in watch_targets(&gitdir) {
             match watcher.watch(&path, mode) {
                 Ok(()) => watched_any = true,
                 Err(e) => {
-                    // path / notify error 可能含換行 → sanitize 防 log injection（安全審查）
+                    // path / notify error 可能含換行 → sanitize 防 log injection
                     let msg = format!("watcher.watch({}) failed: {e}", path.display())
                         .replace(['\n', '\r'], " ");
                     eprintln!("[kira] {msg}");

@@ -5,7 +5,7 @@ import { computeRoutes } from "@/lib/routeMap";
 import { useGraphStore } from "@/stores/graphStore";
 import type { CommitNode, GraphData, HeadInfo } from "@/lib/tauri";
 
-// 路線圖的互動（Phase 4 計畫 §3 PR 4b step 3；基準 select / keydown / tooltip）：點選、鍵盤、
+// 路線圖的互動（Phase 4 4b；基準 select / keydown / tooltip）：點選、鍵盤、
 // Esc 之後的 tab stop、tooltip 的計時與隱藏、漣漪只在 HEAD 換了時重播
 
 const REPO = "AAAAAAAAAAAAAAAAAAAAA";
@@ -87,7 +87,7 @@ describe("GraphPane: selecting", () => {
     expect(selected()).toBe(D);
   });
 
-  // 基準漏洞的修正（計畫 §2.9）：Esc 清掉選取，焦點那列仍是 tab stop；Enter / Space 再選回來
+  // 基準漏洞的修正：Esc 清掉選取，焦點那列仍是 tab stop；Enter / Space 再選回來
   it("test_graphPane_escape_clearsTheSelectionButKeepsTheFocusedRowAsTheTabStop", () => {
     const { container } = renderPane();
     fireEvent.click(row(container, B));

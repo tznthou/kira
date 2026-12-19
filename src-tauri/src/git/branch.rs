@@ -289,7 +289,7 @@ pub fn delete_branch(repo: &Repository, name: &str, force: bool) -> Result<()> {
     // Without it, a refname with embedded NUL or 256+ chars would reach
     // find_branch and fall through libgit2's path-shaped reject as
     // BranchNotFound, hiding a malformed-input class of bug behind a
-    // benign-looking error (Codex security review finding).
+    // benign-looking error.
     validate_branch_name(name)?;
     let mut branch = repo
         .find_branch(name, BranchType::Local)
@@ -368,7 +368,7 @@ pub fn checkout_branch(repo: &Repository, name: &str, force: bool) -> Result<Str
     // IPC bounds first: `set_head(&format!("refs/heads/{name}"))` below would
     // otherwise accept any string that survives find_branch, missing the
     // NUL / 256-char / `refs/` prefix guards applied at create_branch
-    // (Codex security review finding).
+    // as well.
     validate_branch_name(name)?;
     let branch = repo
         .find_branch(name, BranchType::Local)
@@ -394,7 +394,7 @@ pub fn checkout_branch(repo: &Repository, name: &str, force: bool) -> Result<Str
         // files, but libgit2 will still overwrite untracked working-copy files
         // that collide with paths recorded in the target tree. Refuse this
         // upfront so the dialog's "ignored files preserved" copy stays honest
-        // (Codex review finding). Surfaces as CHECKOUT_CONFLICT
+        // Surfaces as CHECKOUT_CONFLICT
         // so the UI can prompt the user to move / commit the file first.
         // Probe workdir so a bare/closed repo fails closed before the scan.
         repo.workdir().ok_or(KiraError::RepoNotOpen)?;
@@ -925,7 +925,7 @@ mod tests {
 
     #[test]
     fn delete_branch_invalid_name_returns_invalid_branch_name() {
-        // Codex security review finding: IPC bounds must reject malformed refname
+        // IPC bounds must reject malformed refname
         // before find_branch.
         let (_dir, repo) = init_repo();
         commit_empty(&repo, "init");
@@ -1050,7 +1050,7 @@ mod tests {
 
     #[test]
     fn checkout_branch_invalid_name_returns_invalid_branch_name() {
-        // Codex security review finding: IPC bounds must reject malformed refname
+        // IPC bounds must reject malformed refname
         // before find_branch and set_head refspec assembly.
         let (dir, repo) = init_repo();
         commit_file(&repo, &dir, "a.txt", "x\n", "init");
@@ -1166,7 +1166,7 @@ mod tests {
 
     #[test]
     fn checkout_branch_force_rejects_untracked_collision_with_target_path() {
-        // Codex review finding: an untracked working-copy file at a path the
+        // An untracked working-copy file at a path the
         // target tree tracks would be overwritten by libgit2 force checkout.
         // Preflight must surface this as CHECKOUT_CONFLICT.
         let (dir, repo) = init_repo();

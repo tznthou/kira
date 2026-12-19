@@ -77,7 +77,7 @@ beforeEach(() => {
     commitLoading: false,
     refreshing: false,
     refreshSource: null,
-    pushPull: { op: null, repoId: null, percent: null },
+    pushPull: { op: null, repoId: null, percent: null, opId: 0 },
   });
   useNoticeStore.setState({ notice: null });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -88,9 +88,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ---- 畫面（Phase 5 5c step 5，基準 renderStaging）----
+// ---- 畫面（Phase 5 5c，基準 renderStaging）----
 describe("Changes pane: the reference's lists", () => {
-  // status 還沒讀到（C1）：計數不顯示、兩區骨架列、按鈕都停用
+  // status 還沒讀到：計數不顯示、兩區骨架列、按鈕都停用
   it("test_changes_statusUnread_drawsSkeletonsAndDisablesTheButtons", () => {
     setStatus(null);
     const { container } = renderPane();
@@ -136,7 +136,7 @@ describe("Changes pane: the reference's lists", () => {
     expect(button(container, "unstage-all").disabled).toBe(true);
   });
 
-  // 衝突（C3）：Staged 之上一個區段、一條說明、兩字徽章、沒有 stage 鈕；Commit 停用並說為什麼
+  // 衝突：Staged 之上一個區段、一條說明、兩字徽章、沒有 stage 鈕；Commit 停用並說為什麼
   it("test_changes_conflicts_sectionStripBadges_commitDisabled", () => {
     setStatus({
       staged: [{ path: "src/components/Graph/rowRefs.ts", status: "Modified" }],
@@ -176,7 +176,7 @@ describe("Changes pane: the reference's lists", () => {
     expect(container.querySelector("#conflicted .badge.C")?.textContent).toBe("UD");
   });
 
-  // unstaged 截斷（C4）：計數 5,000+、Unstaged 標題下一條、Stage all 停用並說為什麼
+  // unstaged 截斷：計數 5,000+、Unstaged 標題下一條、Stage all 停用並說為什麼
   it("test_changes_truncated_stripCountAndStageAllDisabled", () => {
     setStatus({ ...SOME, unstaged_truncated: true });
     const { container } = renderPane();
@@ -191,7 +191,7 @@ describe("Changes pane: the reference's lists", () => {
     expect(note.compareDocumentPosition(container.querySelector("#unstaged")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  // 讀不到（Q-S）：清單藏起來、pane-empty 一行錯誤 + Retry
+  // 讀不到：清單藏起來、pane-empty 一行錯誤 + Retry
   it("test_changes_readError_paneEmptyHidesTheLists", () => {
     setStatus(null, { statusError: true });
     const { container } = renderPane();
@@ -222,8 +222,8 @@ describe("Changes pane: the reference's lists", () => {
   });
 
   // watcher / focus 的背景 refresh 不擋：每次 stage 後 400ms watcher 必然 refresh，擋了的話 stage → 打訊息 → ⌘↩
-  // 在大 repo 上每次都有一段被靜默吞掉的窗（獨立審查員 CL-1）；來源不明的照擋。來源不明那段在送出之前驗——送出之後
-  // 草稿已清、清單已重讀，按鈕本來就停用，驗不到這條規則（第二輪 CL-4）
+  // 在大 repo 上每次都有一段被靜默吞掉的窗；來源不明的照擋。來源不明那段在送出之前驗——送出之後
+  // 草稿已清、清單已重讀，按鈕本來就停用，驗不到這條規則
   it("test_changes_backgroundRefresh_doesNotBlockCommitOrBulk", async () => {
     setStatus(SOME, { refreshing: true, refreshSource: null });
     mocked.commit.mockResolvedValue({ oid: "0123456789abcdef0123456789abcdef01234567" });
@@ -246,7 +246,7 @@ describe("Changes pane: the reference's lists", () => {
   });
 });
 
-// ---- 操作（step 6，0b P5 §3：按了才失敗 → 站牌提示、× 後焦點回那顆）----
+// ---- 操作（按了才失敗 → 站牌提示、× 後焦點回那顆）----
 describe("Changes pane: stage and commit, and what a failure does", () => {
   it("test_changes_stageClick_callsThenRereads", async () => {
     setStatus(SOME);
@@ -286,6 +286,30 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
     act(() => setStatus(SOME));
     expect(btn.isConnected).toBe(false);
     expect(from()).toBe(container.querySelector('#unstaged .stage-btn[data-path="README.md"]'));
+  });
+
+  // 傳輸中按的寫入回 REPO_BUSY（正式程式裡只有 push / pull 會拿著 repo 的寫入鎖）：說明一律請人等它跑完
+  it.each([
+    ["stage", "Stage failed."],
+    ["unstage", "Unstage failed."],
+    ["stage-all", "Stage all failed."],
+    ["unstage-all", "Unstage all failed."],
+    ["commit", "Commit failed."],
+  ] as const)("test_changes_%s_repoBusy_saysToWaitForThePushOrPull", async (op, title) => {
+    setStatus(SOME);
+    const busy = { code: "REPO_BUSY", message: "repository is busy" };
+    [mocked.stageFile, mocked.unstageFile, mocked.stageAll, mocked.unstageAll, mocked.commit].forEach((m) =>
+      m.mockRejectedValue(busy),
+    );
+    const { container } = renderPane();
+    if (op === "stage") fireEvent.click(container.querySelector('#unstaged .stage-btn[data-path="README.md"]')!);
+    else if (op === "unstage") fireEvent.click(container.querySelector("#staged .stage-btn")!);
+    else if (op === "commit") {
+      fireEvent.change(textarea(container), { target: { value: "feat: x" } });
+      fireEvent.submit(container.querySelector("#commit-form")!);
+    } else fireEvent.click(button(container, op));
+    await waitFor(() => expect(useNoticeStore.getState().notice?.title).toBe(title));
+    expect(useNoticeStore.getState().notice?.detail).toBe("Wait for the push or pull.");
   });
 
   it("test_changes_bulkFails_noticeFromThatButton", async () => {
@@ -398,7 +422,7 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
     expect(useRepoStore.getState().commitLoading).toBe(false);
   });
 
-  // commit 進行中 textarea 照基準不停用：等待期間新打的字不能被成功清掉（Codex C-2）
+  // commit 進行中 textarea 照基準不停用：等待期間新打的字不能被成功清掉
   it("test_changes_commitInFlight_editsMadeMeanwhileSurviveTheSuccess", async () => {
     setStatus(SOME);
     const op = deferred<{ oid: string }>();
@@ -416,8 +440,8 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
     expect(textarea(container).value).toBe("feat: x, and then some");
   });
 
-  // 換了 repo 才回來的 commit：新 repo 的 note、清單、選取都不動（Codex C-2 + 獨立審查員 CL-2）；送出的那份草稿照樣
-  // 清掉——它已經進了原本的 repo，而 textarea 是兩個 repo 共用的，留著的話在新 repo 按 ⌘↩ 就拿它去提交（第二輪 CL-3）
+  // 換了 repo 才回來的 commit：新 repo 的 note、清單、選取都不動；送出的那份草稿照樣
+  // 清掉——它已經進了原本的 repo，而 textarea 是兩個 repo 共用的，留著的話在新 repo 按 ⌘↩ 就拿它去提交
   it("test_changes_commitLandingAfterARepoSwitch_leavesTheNewRepoAlone", async () => {
     setStatus(SOME);
     const op = deferred<{ oid: string }>();
@@ -440,7 +464,7 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
     expect(useRepoStore.getState().commitLoading).toBe(false);
   });
 
-  // 換了 repo 之後打的字是新的草稿：原本那個 repo 的 commit 晚到也不清它（只清送出的那份；第二輪 CL-3 的另一面）
+  // 換了 repo 之後打的字是新的草稿：原本那個 repo 的 commit 晚到也不清它（只清送出的那份）
   it("test_changes_commitLandingAfterARepoSwitch_keepsWhatWasTypedSince", async () => {
     setStatus(SOME);
     const op = deferred<{ oid: string }>();
@@ -461,7 +485,7 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
 
   // 換 repo 後才落地的 commit：清草稿（promise 續體裡的 useState）跟解除忙碌（zustand）不能分兩次畫。瀏覽器在事件以外
   // window.event 是 undefined，React 給前者 DefaultLane（下一個 task 才畫）、後者 SyncLane（microtask 內就畫），中間那幀
-  // Commit 可按、textarea 還是已提交的訊息，⌘↩ 就把它 commit 進新 repo（第三輪 CL3-1）。jsdom 的 window.event 停在
+  // Commit 可按、textarea 還是已提交的訊息，⌘↩ 就把它 commit 進新 repo。jsdom 的 window.event 停在
   // 最後一個事件、act 會把兩次併成一次，所以這條照瀏覽器：window.event 設成 undefined、在 act 外落地、只跑 microtask、
   // 送原生 keydown
   it("test_changes_commitLandingAfterARepoSwitch_neverOffersTheSentMessageToTheNewRepo", async () => {
@@ -495,7 +519,7 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
   });
 
   // commit 落地後、它的重讀回來前，清單還是 commit 之前那份（staged 還在）：忙碌得撐到重讀回來——否則等待期間新打的
-  // 訊息一按就再送一次，後端回 NOTHING_TO_COMMIT，站牌在剛成功的 commit 之後說 Commit failed.（第二輪 Codex #2 / Gemini G1）
+  // 訊息一按就再送一次，後端回 NOTHING_TO_COMMIT，站牌在剛成功的 commit 之後說 Commit failed.
   it("test_changes_commitLanded_staysBusyUntilItsRereadLands", async () => {
     setStatus(SOME);
     const op = deferred<{ oid: string }>();
@@ -527,8 +551,8 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
   });
 
   // commit 落地後、重讀還在飛時換了 repo：重讀回來不叫 onCommitSuccess——App 的 graph 重載讀的是當下的 repo，會拿這次
-  // commit 去重載新 repo 的路線圖、重選它的 HEAD（第二輪 Codex #1 / Gemini G3；落地前就換的那條在上面）。同一個守門也管
-  // note：照 App 的順序（store 換 id → 這格以新 id 重畫），新 repo 不亮另一個 repo 的「Committed …」（第三輪 CL3-2）
+  // commit 去重載新 repo 的路線圖、重選它的 HEAD（落地前就換的那條在上面）。同一個守門也管
+  // note：照 App 的順序（store 換 id → 這格以新 id 重畫），新 repo 不亮另一個 repo 的「Committed …」
   it("test_changes_repoSwitchDuringTheCommitsReread_doesNotCallBack", async () => {
     setStatus(SOME);
     mocked.commit.mockResolvedValue({ oid: "0123456789abcdef0123456789abcdef01234567" });
@@ -626,7 +650,7 @@ describe("Changes pane: stage and commit, and what a failure does", () => {
     expect(container.querySelector("#commit-note")?.classList.contains("show")).toBe(false);
   });
 
-  // 「Committed <7 碼>」在 Commit 旁亮 2.4 秒（step 7，基準 commit-note）：字留著、只有 .show 退掉；再 commit 一次重新計時
+  // 「Committed <7 碼>」在 Commit 旁亮 2.4 秒（基準 commit-note）：字留著、只有 .show 退掉；再 commit 一次重新計時
   it("test_changes_commitSuccess_notesTheNewCommitFor2400ms", async () => {
     vi.useFakeTimers();
     const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));

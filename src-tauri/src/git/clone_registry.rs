@@ -54,7 +54,7 @@ impl Default for CloneHandle {
 ///
 /// `active_dests` tracks dest paths currently held by an in-flight clone so
 /// `git_clone_start` can reject duplicate concurrent clones on the same
-/// destination (Codex review finding: without this gate, two concurrent clones
+/// destination (without this gate, two concurrent clones
 /// pass the `dest_is_effectively_empty` preflight, then RepoBuilder::clone's
 /// auto-cleanup on failure can rm the other clone's working tree mid-write).
 /// `try_reserve_dest` is atomic insert-if-absent; `release_dest` is called
@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn test_try_reserve_dest_duplicate_returns_false() {
-        // Codex review finding: second concurrent clone on same dest must be rejected
+        // Second concurrent clone on same dest must be rejected
         let registry = CloneRegistry::new();
         let dest = PathBuf::from("/tmp/dest-a");
         assert!(registry.try_reserve_dest(dest.clone()));

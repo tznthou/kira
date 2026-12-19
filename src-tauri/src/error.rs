@@ -27,6 +27,11 @@ pub enum KiraError {
     #[error("repository is in the middle of merge/rebase/cherry-pick")]
     RepositoryNotClean,
 
+    /// sync 寫入 command 拿不到 repo 的寫入鎖（`RepoEntry::try_write`）：主執行緒不等鎖、直接回這個，
+    /// 前端照各操作既有的失敗提示走
+    #[error("repository is busy")]
+    RepoBusy,
+
     #[error("commit message is empty")]
     EmptyMessage,
 
@@ -78,6 +83,11 @@ pub enum KiraError {
 
     #[error("authentication required")]
     AuthFailed,
+
+    /// push / pull 被遠端拒絕、但不是 token 的問題（沒交出 token 就被要認證、或 GitHub 還收那把 token）：
+    /// 前端不登出
+    #[error("access denied by remote")]
+    AccessDenied,
 
     #[error("network operation failed")]
     NetworkError,
@@ -158,6 +168,7 @@ impl KiraError {
             Self::FileNotStaged => "FILE_NOT_STAGED",
             Self::NothingToCommit => "NOTHING_TO_COMMIT",
             Self::RepositoryNotClean => "REPOSITORY_NOT_CLEAN",
+            Self::RepoBusy => "REPO_BUSY",
             Self::EmptyMessage => "EMPTY_MESSAGE",
             Self::MessageTooLong => "MESSAGE_TOO_LONG",
             Self::InvalidPath => "INVALID_PATH",
@@ -175,6 +186,7 @@ impl KiraError {
             Self::UnbornHead => "UNBORN_HEAD",
             Self::BranchNameConflictCase => "BRANCH_NAME_CONFLICT_CASE",
             Self::AuthFailed => "AUTH_FAILED",
+            Self::AccessDenied => "ACCESS_DENIED",
             Self::NetworkError => "NETWORK_ERROR",
             Self::PushRejected => "REJECTED",
             Self::MergeConflict => "CONFLICT",
@@ -282,6 +294,21 @@ mod tests {
         let json = serde_json::to_string(&err).unwrap();
         assert!(json.contains(r#""code":"GIT_IDENTITY_MISSING""#));
         assert!(json.contains(r#""message":"git user identity not configured""#));
+    }
+
+    #[test]
+    fn test_serialize_access_denied_has_its_code_and_a_generic_message() {
+        let json = serde_json::to_string(&KiraError::AccessDenied).unwrap();
+        assert!(json.contains(r#""code":"ACCESS_DENIED""#));
+        assert!(json.contains(r#""message":"access denied by remote""#));
+    }
+
+    #[test]
+    fn test_serialize_repo_busy_keeps_message() {
+        let err = KiraError::RepoBusy;
+        let json = serde_json::to_string(&err).unwrap();
+        assert!(json.contains(r#""code":"REPO_BUSY""#));
+        assert!(json.contains(r#""message":"repository is busy""#));
     }
 
     #[test]

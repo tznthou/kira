@@ -1,9 +1,9 @@
-// diff 上色器的驗收語料（Phase 5 Q-H / Q-H3 / Q-T）。一段運算式、不 import 任何東西：用到的 highlight / langOf /
+// diff 上色器的驗收語料（Phase 5）。一段運算式、不 import 任何東西：用到的 highlight / langOf /
 // escCode 由跑的人給，回傳一行一筆 PASS / FAIL 的字串（FAIL 帶 want / got）。同一個檔跑三處：
 //   vitest：src/tests/v8Highlight.test.ts 拿 app 的副本（src/lib/v8-highlight.js）跑，CI 也跑
 //   mockup/tools/hl_probe.mjs：拿基準的 highlight 區塊在 Node（vm）與 WebKit（wk-shot，系統 WKWebView = app 的引擎）各跑一次
 // 兩個引擎的正規式實作不同（2026-10-11 實測：JSC 對「第一個分支是 lookbehind」的處理跟 V8 不一樣），只在 V8 過不算數。
-// 這個檔不放原始雙向字元，要用就從碼位組（下面 Q-T 那段的 U()）
+// 這個檔不放原始雙向字元，要用就從碼位組（下面雙向控制字元那段的 U()）
 (() => {
   const unescape = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
   const tokensOf = (html) => [...html.matchAll(/<span class="(\w+)">([^<]*)<\/span>/g)].map(([, c, t]) => `${c}:${unescape(t)}`);
@@ -59,7 +59,7 @@
     ["a.ts", "x.default(1); y.if(2)", ["f:default", "n:1", "f:if", "n:2"]],
     ["a.rs", "impl Self { fn new() -> Self { Self::default() } }", ["k:impl", "k:Self", "k:fn", "f:new", "k:Self", "k:Self", "f:default"]],
     ["a.css", "  margin: -4px; top: calc(-1 * var(--x));", ["n:-4px", "f:calc", "n:-1", "f:var"]],
-    // JSX text stays as it is (Q-H3): between a tag and its closing tag, or a whole line with nothing of code in it
+    // JSX text stays as it is: between a tag and its closing tag, or a whole line with nothing of code in it
     ["Comp.tsx", "      <li>1. Open the verification URL in your browser.</li>", []],
     ["Comp.tsx", '      <Button variant="primary" onClick={reset}>Close</Button>', ["t:Button", 's:"primary"', "t:Button"]],
     ["Comp.tsx", "        Sign in to see pull requests for this repo.", []],
@@ -84,7 +84,7 @@
     // prose and what it does not know: nothing coloured
     ["README.md", "Before it ships, make it work.", []],
     ["README.md", "A small repository to try Kira on.", []],
-    // …prose alone would not show it: JS leaves a line of text as it is too (Q-H3), so a README line with code in it
+    // …prose alone would not show it: JS leaves a line of text as it is too, so a README line with code in it
     ["README.md", "Run it with `npm run tauri dev` (needs Rust).", []],
     ["notes.txt", "export const x = 1;", []],
     ["Makefile", "build: fn(1)", []],
@@ -115,7 +115,7 @@
   // the same regex again: no state left over from the last line
   check("twice in a row", highlight("const a = 1;", "js"), highlight("const a = 1;", "js"));
 
-  // bidirectional controls are named, not obeyed (Q-T): every one, in coloured and plain output alike. Built from code
+  // bidirectional controls are named, not obeyed: every one, in coloured and plain output alike. Built from code
   // points so this file holds none of them itself
   const U = (n) => String.fromCharCode(n);
   const marker = (code, name) => `<span class="bidi" title="U+${code}">${name}</span>`;
@@ -172,7 +172,7 @@
   // quote before it was tried as the opening one: the same quadratic by another door)
   check("a string's escape crosses U+2028", highlight(`"a\\${LS}b`, "js"), `<span class="s">&quot;a\\${marker("2028", "LS")}b</span>`);
   check("…and a carriage return (written as its reference)", tokensOf(highlight(`"a\\${CR}b`, "js")), [`s:"a\\&#13;b`]);
-  // second review 2026-10-12 (three reviewers): a lone backslash at the end of the line is taken by the unclosed branch
+  // A lone backslash at the end of the line is taken by the unclosed branch
   // (the escape could not take it, and $ before it did not match, so every quote before it was tried again: quadratic on
   // JavaScriptCore); the string before it is coloured, as decision A says
   const TB = String.fromCharCode(92);

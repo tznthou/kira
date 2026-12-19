@@ -75,7 +75,7 @@ const parentDiff = fxCommits.map((c, i) => {
 }).filter(Boolean);
 check("graph.commits: parents (count + subjects inside the window)", parentDiff.length === 0, parentDiff.join("\n     "));
 
-// 視窗外的分支（Phase 5 5a step 3，Codex #6）：兩邊都列出、tip 都不在視窗內——fixture 的 commits，
+// 視窗外的分支（Phase 5 5a）：兩邊都列出、tip 都不在視窗內——fixture 的 commits，
 // 真後端的前 n 筆（實機 fixture 只有約 190 筆，正式 1000 筆上限會全部收進來，所以「視窗」照上面的定義）；
 // 本機與 origin 是不同的 commit（↑1 ↓2 要兩邊各有自己的 commit；計數本身由下面的 branch_stats 比）
 const windowOids = new Set(realCommits.map((c) => c.full_oid));

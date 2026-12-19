@@ -59,7 +59,7 @@ run "no upstream join" 's/\(upstreamOwner\.get\(b\.name\) \?\? b\.name_on_remote
 run "no remote prefix strip" 's/git\[1\] \? stripRemote\(git\[2\]\) : git\[2\]/git[2]/'
 run "colours never yield" 's/if \(!used\.has\(candidate\)\) \{/if (k === 0) {/'
 run "shared tip reverse name order" 's/a\.top - b\.top \|\| byName\(a\.id, b\.id\)/a.top - b.top || byName(b.id, a.id)/'
-# 步驟 3（2026-10-05）補：原型與 TS 對齊時才寫明的平手規則
+# 2026-10-05 補：原型與 TS 對齊時才寫明的平手規則
 run "upstream owner = first listed" 's/\.filter\(\(b\) => !b\.is_remote\)\.sort\(\(x, y\) => byName\(x\.name, y\.name\)\)/.filter((b) => !b.is_remote)/'
 run "upstream owner = last listed" 's/if \(b\.upstream && !upstreamOwner\.has\(b\.upstream\)\)/if (b.upstream)/'
 run "first listed tag names the line" 's/\[\.\.\.\(tagsAt\.get\(c\.full_oid\) \?\? \[\]\)\]\.sort\(byName\)\[0\]/(tagsAt.get(c.full_oid) ?? [])[0]/'

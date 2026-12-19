@@ -34,7 +34,7 @@ Kira flips the priority: **looking comes first.** Reading log, following a branc
 
 ## Where it is right now
 
-Status: **pre-MVP**. The Rust git core is in place; the UI is being built.
+Status: **pre-release**. Everything in the table below works; there just hasn't been a first release yet. What's left is the last stretch of the v8 design port (the dialogs, Clone, the home screen) and a full hands-on check before release.
 
 | Area | State |
 |------|------|
@@ -52,7 +52,7 @@ Status: **pre-MVP**. The Rust git core is in place; the UI is being built.
 | Auto-refresh (file watcher detects external git changes) | ✅ |
 | Safety rails (unstaged cap / dirty-check / enrichment throttle / route-map budgets for crossings and subject length) | ✅ |
 | Visual polish (shared UI components + graph redesign + light / dark dual-theme parity) | ✅ |
-| v8 design port (shell and route map done; sidebar / right pane / diff and the dialogs next) | 🚧 |
+| v8 design port (shell, route map, sidebar / right pane / diff done; the dialogs, Clone and the home screen next) | 🚧 |
 
 Task breakdown: [`docs/PLAN.md`](docs/PLAN.md). IPC schema: [`docs/SPEC.md`](docs/SPEC.md). User stories: [`docs/PRD.md`](docs/PRD.md).
 
@@ -195,7 +195,7 @@ kira/
 ## Design choices worth calling out
 
 - **Tauri over Electron.** Bundle size drops from 100+ MB to single digits, and memory usage is roughly an order of magnitude lower. The trade is Rust on the backend — which turns out to be a feature when you're calling git2-rs directly instead of marshalling through a Node wrapper.
-- **git2-rs, not shelling out to git.** Calling the Git CLI introduces three flaky variables: which `git` is on PATH, which version, and what locale formats the output. libgit2 sidesteps all three. The price is that it's a sync API, and Tauri runs sync commands on the main thread, where a heavy job freezes the window. Diffs are off it now: they run as an async command on the thread pool, and how much of a diff reaches the screen is capped (a file over the cap is collapsed to its name and size). Push / pull are still sync commands; moving them to async is queued up as follow-up work.
+- **git2-rs, not shelling out to git.** Calling the Git CLI introduces three flaky variables: which `git` is on PATH, which version, and what locale formats the output. libgit2 sidesteps all three. The price is that it's a sync API, and Tauri runs sync commands on the main thread, where a heavy job freezes the window. Diffs are off it now: they run as an async command on the thread pool, and how much of a diff reaches the screen is capped (a file over the cap is collapsed to its name and size). Push / pull are off it too, so the window keeps responding while a transfer runs. Close the window mid-transfer and Kira holds it open until the transfer finishes, then closes on its own; close it again to quit right away, which cuts only the network side and lets anything already writing to the repo finish.
 - **Capability-based IPC.** Paths come in only through the Rust-side native picker or the stored recent list; every other command takes a token. Seven commands used to accept raw paths. Now the trust boundary is a handful of entry points, and none of them lets the webview pick the path.
 - **Zustand instead of Redux.** Desktop-app state isn't large enough to justify Redux's ceremony. Zustand is enough.
 

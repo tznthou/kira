@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""graph 的 render 層對照組（Phase 4 計畫 4b step 7）：幾何的黃金資料蓋不到 JSX 這一層，所以把 RouteLayer.tsx
+"""graph 的 render 層對照組（Phase 4 的 4b）：幾何的黃金資料蓋不到 JSX 這一層，所以把 RouteLayer.tsx
 改壞四處——拿掉橋的挖洞、套管組與線組對調、金箔高光偏 1px、拿掉淡出——受影響的狀態 D1（graph 區，1400 亮）必須 FAIL；
 最後還原並重跑必須 PASS。改了 RouteLayer 的結構（模式對不到）就照新寫法更新這裡的替換式。
 用法：vite 跑在 1420 → python3 mockup/tools/graph_render_controls.py（約 3 分鐘；exit 0 = 四個都抓到、還原後 0 px）

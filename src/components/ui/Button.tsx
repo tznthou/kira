@@ -31,7 +31,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     ref,
   ) {
     const classes = cn(
-      "rounded disabled:cursor-not-allowed transition-colors",
+      "rounded disabled:cursor-not-allowed transition-colors ease-out",
       variantClasses[variant],
       sizeClasses[size],
       className,

@@ -33,7 +33,7 @@ function readLegacyTheme(): Theme {
 
 // persist merge（rehydrate）用：新 key 沒有有效值時看舊 key——ink → dark，其他（paper、沒選過、
 // 損壞）→ light。從沒切過主題的舊使用者沒有任何 key（zustand persist hydrate 時不寫入），會由
-// 舊預設的暗色變成 v8 預設的亮色——Phase 3 裁定接受
+// 舊預設的暗色變成 v8 預設的亮色——Phase 3 刻意接受的改變
 function resolveTheme(persisted: unknown): Theme {
   return persisted === "light" || persisted === "dark" ? persisted : readLegacyTheme();
 }

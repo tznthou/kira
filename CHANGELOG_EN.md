@@ -6,6 +6,43 @@ This file tracks notable changes to the README. Format inspired by [Keep a Chang
 
 Before the source was opened, development happened in a private repository, `kira-app`. "kira-app PR #N" and the commit hashes in those entries point there; pull requests in this repository start again at #1.
 
+## [2026-12-16] — A pull cut short by quitting leaves the tracking ref alone, a close after hiding hides again, and a transfer failure after a repo switch and the reason for REPO_BUSY reach the sign
+
+### Technical notes (not in the README; kept here for the record)
+
+No README change in this entry: the README only says the window keeps responding during a transfer, and nothing below affects that.
+
+- A pull now updates the tracking ref and `FETCH_HEAD`, and prunes by `remote.<name>.prune` (or `fetch.prune` when that is unset), inside the local-write section, so quitting at once can't cut between them. A pull stopped after its download (it returns `CANCELLED`) leaves the tracking ref, `FETCH_HEAD` and the working tree alone. Before, the pull let libgit2's fetch download and update the tracking ref in one go, and those few milliseconds of updating sat in the network section: quitting at that moment could leave a `.lock` that made every later pull fail. The pull now downloads, disconnects, enters the local section, updates the tracking ref and prunes. Two moments are still in the network section and can leave a lock if cut, both noted in the SPEC under 結束與關視窗 and both to be deleted by hand: a push updating its local tracking ref (libgit2's push has no way to split that off), whose leftover `refs/remotes/<remote>/<branch>.lock` makes every later pull fail; and a pull writing the shallow list after its download, whose leftover `.git/shallow.lock` makes each later pull with something new to fetch fail once, then succeed on the next try
+- While the window is hidden waiting for a write to finish, another close (a double click, a held ⌘W, an event queued before the hide) hides it again instead of going through. Before, that close went through and the app waited for the write on its way out, leaving the window frozen on screen, the very thing hiding it was meant to avoid
+- A push or pull that fails after you switched to another repo still puts its failure on the sign, without handing focus to a button of the repo now open; a success says nothing. The line doesn't name the repo: with the name it doesn't fit the narrowest sign. Before, the result of a run left behind by a switch never showed. If you switch back and start the same kind of operation again, the old run counts as replaced and its failure doesn't show: transfers of one repo queue on the same write lock, so the new one always ends later. The sign holds one line, so a late failure replaces a newer failure from the repo now open
+- When a stage, commit or branch operation meets a push or pull of the same repo and gets `REPO_BUSY`, its failure line now says why: "Wait for the push or pull." (as in "Stage failed. Wait for the push or pull."); a branch that fails to be created shows the same in its dialog. Before, it only said "Stage failed.", with nothing to say that waiting for the transfer would let it through; the 2026-10-26 note's "fails with that operation's usual notice" no longer holds from here on
+- Three components not yet ported to v8 (the shared button and the home screen's recent-repos list changing colour, the Clone progress bar) now name `ease-out` on their transitions: with no curve named, Tailwind's default applies, which is the same as `ease-in-out` and breaks the motion rules
+
+## [2026-12-10] — Status now pre-release, v8 port progress updated; a second close during a local write hides the window until the write ends, and Pull and Push turn off when the branch changes outside Kira
+
+### Changed
+
+- Where it is right now: the status goes from "pre-MVP. The Rust git core is in place; the UI is being built" to "pre-release". Everything in the table is done and works; there just hasn't been a first release, so the old wording no longer fit. The line now names what's left: the last stretch of the v8 design port (the dialogs, Clone, the home screen) and a full hands-on check before release
+- Modules table, "v8 design port": the sidebar, right pane and diff are ported, so they move from "next" to "done"; Clone and the home screen join the dialogs under "next"
+
+### Technical notes (not in the README; kept here for the record)
+
+- A second close while the waiting notice is up, at a moment when a transfer is writing locally (a pull checking out and moving the branch, a push writing the upstream setting), is now held: the window hides, and the app exits once the last write ends. With nothing writing, it still quits at once. Before, that close went through and the app waited for the write on its way out, so the window stayed on screen, frozen, until the write ended (possibly several seconds), which invites a force quit that leaves a half-written checkout. Quitting with ⌘Q or from the Dock can't be blocked, so it still waits for the write before exiting, with the window unresponsive meanwhile
+- When the branch on the station sign doesn't match the branch Push would use, Pull and Push are both disabled, titled "Branch changed outside Kira — Refresh to update". While any push or pull is running, in any repo, background refreshes are skipped, and only a change the watcher reports still has the repo info read again, so a git switch in the terminal reaches the toolbar's Push but not the sign, whose branch name comes from the graph. Before, the sign said main and Push stayed clickable, but it pushed feature, without setting an upstream, and the ahead/behind counts were still main's. A Refresh you click yourself ignores running transfers and reads the graph again, and so does the refresh that follows the last transfer; either one brings the two back in line and the buttons back. The check runs only when the sign shows HEAD, not before the graph loads or when HEAD can't be read
+
+## [2026-10-26] — Push and pull leave the main thread, and closing waits for them
+
+### Changed
+
+- Design choices, git2-rs: push / pull are async commands now, so "still sync commands, moving them is queued" no longer holds. The sentence also says what closing the window does mid-transfer: Kira holds it open until the transfer finishes, and a second close quits at once, cutting only the network side. Before, a push held the main thread, so a close simply waited behind it; now that the window keeps responding, what a close does has to be spelled out
+
+### Technical notes (not in the README; kept here for the record)
+
+- A stage, commit or branch operation that finds a push or pull holding the repo's write lock no longer waits: it returns `REPO_BUSY` and fails with that operation's usual notice. These are sync commands on the main thread, and waiting there would freeze the whole window until the transfer ended
+- Quitting (⌘Q) can't be blocked, so the app waits for transfers before it exits. Closing the window can: the station sign turns into an amber waiting notice ("Closing after the push."), the window closes by itself once every transfer succeeds, and a failure cancels that and puts the failure on the sign, so nobody walks away thinking the push went through. Quitting at once cuts only the network side: a pull already checking out finishes first instead of leaving a half-written working tree. Two clicks on close within 500ms count as one
+- A push or pull now returns `AUTH_FAILED`, which signs you out, in one case only: GitHub's `/user`, asked with the token that was handed over, answers 401. A revoked token used to come back as "Network error." and stay in the keychain, while a 401 that offered no usable way to authenticate signed you out though no token was at fault; that case is the new `ACCESS_DENIED` ("Push failed."), and you stay signed in
+- When a push or pull ends, either way, the status and branches are read again: a pull whose checkout fails halfway changes files without touching the index or any ref, so the watcher has nothing to report
+
 ## [2026-10-09b] — Diffs move off the main thread, and what reaches the screen is capped
 
 ### Changed
@@ -33,7 +70,7 @@ Before the source was opened, development happened in a private repository, `kir
 
 ### Technical notes (not in the README; kept here for the record)
 
-- 4b's quality pipeline (serial: Codex review → simplify → security review → final verification) added three limits: the tooltip shows at most four lines of the subject (the smallest window's graph pane is 388 px, and at four lines every row has room above or below); at most 1000 UTF-16 units of a subject reach the DOM (the old graph cut at 50 characters, and once v8 left the cut to CSS a hostile repo's giant subjects went in whole); a bridge budget (20,000,000 search pairs / 50,000 holes, calibrated on the 18,331 holes in git/git's first 1000 rows, which scrolled with every frame under 50 ms)
+- 4b's quality pipeline (serial: code review → simplify → security review → final verification) added three limits: the tooltip shows at most four lines of the subject (the smallest window's graph pane is 388 px, and at four lines every row has room above or below); at most 1000 UTF-16 units of a subject reach the DOM (the old graph cut at 50 characters, and once v8 left the cut to CSS a hostile repo's giant subjects went in whole); a bridge budget (20,000,000 search pairs / 50,000 holes, calibrated on the 18,331 holes in git/git's first 1000 rows, which scrolled with every frame under 50 ms)
 - Off the main thread today: the GitHub network commands, clone, and the two dialogs (open a repo, choose a clone destination). Local git commands — graph, diff, push / pull and the rest — are still sync commands
 - Verification: 224/224 regions match the design reference at 0 differing pixels
 
@@ -48,7 +85,7 @@ Before the source was opened, development happened in a private repository, `kir
 
 - v8 Task 16, Phase 4 (4a: kira-app PR #42; 4b): lines routed by the design reference's 0 / 45 / 90° rules (combo A plus boundary joins; where lines cross, the lower one's straight run gets a gap, a bridge), each station's refs folded into a character budget, the gold-leaf "you are here" with its ripple; the graph region matches the reference at 0 differing pixels
 
-## [2026-07-30] — T15f Motion P0: stack and animation claims corrected
+## [2026-07-30] — T15f Motion: stack and animation claims corrected
 
 ### Changed
 
@@ -58,8 +95,8 @@ Before the source was opened, development happened in a private repository, `kir
 
 ### Technical detail (CHANGELOG-only, not in README)
 
-- T15f P0 (kira-app PR #36): `@keyframes kira-fade-in` (the project's first keyframes) + 200ms tab panel entry fade with a 3px rise + 100ms hover on FileItem/PRItem. Motion direction settled on restrained and frequency-tiered — 100-120ms for high-frequency interaction, 200-300ms for low-frequency state changes, `opacity` and `transform` only (GPU-composited), no scale
-- A three-way parallel review caught a silent defect: a bare `transition-colors` falls back to `--default-transition-timing-function`, and Tailwind sets that value to the exact same curve as `--ease-in-out` — so all three hover sites were running ease-in-out, contradicting the stated ease-out direction. Explicit `ease-out` added, and the trap is now recorded in `CLAUDE.md` so it cannot recur silently
+- T15f (kira-app PR #36): `@keyframes kira-fade-in` (the project's first keyframes) + 200ms tab panel entry fade with a 3px rise + 100ms hover on FileItem/PRItem. Motion direction settled on restrained and frequency-tiered — 100-120ms for high-frequency interaction, 200-300ms for low-frequency state changes, `opacity` and `transform` only (GPU-composited), no scale
+- A quality check caught a silent defect: a bare `transition-colors` falls back to `--default-transition-timing-function`, and Tailwind sets that value to the exact same curve as `--ease-in-out` — so all three hover sites were running ease-in-out, contradicting the stated ease-out direction. Explicit `ease-out` added, and the trap is now recorded in `CLAUDE.md` so it cannot recur silently
 - This pass also backfills the 2026-05-21 entry that was missed at the time (see below)
 
 ## [2026-06-08b] — T15 visual polish (a–d): graph redesign + dual-theme parity
@@ -72,7 +109,7 @@ Before the source was opened, development happened in a private repository, `kir
 ### Technical detail (CHANGELOG-only, not in README)
 
 - T15a Rhythm Pass (kira-app PR #29): Button component + badge semantic tokens + row height unification
-- T15b Graph Craft (kira-app PR #31, 5 review findings): bullseye node shape + pill ref labels + bezier 40% + diff overflow scroll + flex min-w-0 layout fix + memo comparator stale-render fix + BranchRef is_remote
+- T15b Graph Craft (kira-app PR #31, 5 fixes): bullseye node shape + pill ref labels + bezier 40% + diff overflow scroll + flex min-w-0 layout fix + memo comparator stale-render fix + BranchRef is_remote
 - T15c State Design core (kira-app PR #30): Skeleton/EmptyState/ErrorBanner + cn() utility
 - T15d Theme Parity (kira-app PR #32): 8 graph-specific CSS tokens, paper theme dark-badge-on-light-page strategy, merge subject textMuted → textTertiary
 

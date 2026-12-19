@@ -3,7 +3,7 @@ import { render, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import { Toolbar } from "@/components/Topbar/Toolbar";
 import { useRepoStore } from "@/stores/repoStore";
 import { useNoticeStore } from "@/stores/noticeStore";
-import type { AheadBehindInfo, RepoInfo } from "@/lib/tauri";
+import type { AheadBehindInfo, HeadInfo, RepoInfo } from "@/lib/tauri";
 
 vi.mock("@/lib/tauri", async () => {
   const actual = await vi.importActual<typeof import("@/lib/tauri")>("@/lib/tauri");
@@ -39,6 +39,8 @@ const NO_UPSTREAM: AheadBehindInfo = {
   upstream_remote: null,
   upstream_branch: null,
 };
+// 站牌寫 main（graph 讀到的 HEAD）
+const SIGN_ON_MAIN: HeadInfo = { oid: "a".repeat(40), branch: "main" };
 // upstream 有設定、追蹤 ref 被 prune：後端回 0 / 0 / true，但計數不可得
 const UNRESOLVABLE: AheadBehindInfo = { ...sync(0, 0), tracking_ref_exists: false };
 
@@ -50,7 +52,7 @@ function resetStore(overrides: Partial<ReturnType<typeof useRepoStore.getState>>
     loading: false,
     commitLoading: false,
     refreshing: false,
-    pushPull: { op: null, repoId: null, percent: null },
+    pushPull: { op: null, repoId: null, percent: null, opId: 0 },
     // 預設：有 upstream、領先 1（ahead 0 會撞上「沒東西可推」停用）
     aheadBehind: sync(1, 0),
     aheadBehindRequestId: 0,
@@ -58,11 +60,16 @@ function resetStore(overrides: Partial<ReturnType<typeof useRepoStore.getState>>
   });
 }
 
-function renderToolbar(props: { unborn?: boolean; onRefresh?: () => void; onTransportDone?: () => void } = {}) {
+// 站牌的 HEAD 預設跟 repoInfo 同一個分支（站牌與 Push 對得上）；要測對不上的情況才明給
+function renderToolbar(
+  props: { unborn?: boolean; head?: HeadInfo | null; onRefresh?: () => void; onTransportDone?: () => void } = {},
+) {
+  const head = "head" in props ? (props.head ?? null) : { oid: "a".repeat(40), branch: useRepoStore.getState().repoInfo?.head_branch ?? null };
   const utils = render(
     <Toolbar
       repoId={REPO}
       unborn={props.unborn ?? false}
+      head={head}
       onRefresh={props.onRefresh ?? vi.fn()}
       onTransportDone={props.onTransportDone ?? vi.fn()}
     />,
@@ -96,6 +103,52 @@ describe("Toolbar", () => {
     expect([label(pull), label(push), label(refresh)]).toEqual(["Pull", "Push", "Refresh"]);
   });
 
+  // 別的 repo 在傳輸時，外部 git switch 只補讀 repo 資訊、graph 不讀：站牌（graph 的 HEAD）還寫 main，
+  // Push 卻要推 repoInfo 的 feature，計數還是 main 的。對不上就兩顆都停，叫人 Refresh（實機測過）
+  it("test_toolbar_branchChangedOutsideKira_pushAndPullWaitForARefresh", () => {
+    resetStore({ repoInfo: { ...INFO, head_branch: "feature" } });
+    const { pull, push, refresh } = renderToolbar({ head: SIGN_ON_MAIN });
+    expect([pull.disabled, push.disabled, refresh.disabled]).toEqual([true, true, false]);
+    expect(pull.title).toBe("Branch changed outside Kira — Refresh to update");
+    expect(push.title).toBe("Branch changed outside Kira — Refresh to update");
+    fireEvent.click(push);
+    fireEvent.click(pull);
+    expect(mockedPush).not.toHaveBeenCalled();
+    expect(mockedPull).not.toHaveBeenCalled();
+  });
+
+  // 外部 checkout 成 detached：repoInfo 沒有分支、站牌還寫 main → 一樣是對不上，不是「Detached HEAD」
+  it("test_toolbar_detachedOutsideKiraWhileTheSignStillSaysABranch_waitsForARefresh", () => {
+    resetStore({ repoInfo: { ...INFO, head_branch: null } });
+    const { push } = renderToolbar({ head: SIGN_ON_MAIN });
+    expect(push.disabled).toBe(true);
+    expect(push.title).toBe("Branch changed outside Kira — Refresh to update");
+  });
+
+  // 站牌寫 detached，外部 switch 回分支：Push 會推 main、站牌沒寫 main → 對不上
+  it("test_toolbar_signDetachedButABranchCheckedOutOutsideKira_waitsForARefresh", () => {
+    const { push } = renderToolbar({ head: { oid: "a".repeat(40), branch: null } });
+    expect(push.disabled).toBe(true);
+    expect(push.title).toBe("Branch changed outside Kira — Refresh to update");
+  });
+
+  // 站牌寫 detached、repoInfo 也沒有分支 → 對得上，照原本的理由
+  it("test_toolbar_detachedOnBothSides_saysDetachedHead", () => {
+    resetStore({ repoInfo: { ...INFO, head_branch: null } });
+    const { push } = renderToolbar({ head: { oid: "a".repeat(40), branch: null } });
+    expect(push.title).toBe("Detached HEAD — check out a branch first");
+  });
+
+  // 站牌沒寫分支：graph 還沒載入（null），或 HEAD 讀不到（oid 與 branch 都是 null，YouAre 不畫）→ 不比
+  it.each([
+    ["graphNotLoadedYet", null],
+    ["headUnreadable", { oid: null, branch: null }],
+  ])("test_toolbar_signShowsNoHead_%s_doesNotCompareBranches", (_name, head) => {
+    const { pull, push } = renderToolbar({ head });
+    expect([pull.disabled, push.disabled]).toEqual([false, false]);
+    expect(push.title).toBe("Push to origin");
+  });
+
   it("test_toolbar_pushSuccess_reloadsAndClearsState", async () => {
     mockedPush.mockResolvedValue({ success: true, upstream_set: null });
     const onTransportDone = vi.fn();
@@ -109,7 +162,7 @@ describe("Toolbar", () => {
     expect(useNoticeStore.getState().notice).toBeNull();
   });
 
-  // 錯誤碼 → 0b §3 文案，進站牌提示，焦點回 Push
+  // 錯誤碼 → 對應的文案，進站牌提示，焦點回 Push
   it("test_toolbar_pushRejected_hangsTheNotice", async () => {
     mockedPush.mockRejectedValue({ code: "REJECTED", message: "push rejected by remote" });
     const { push } = renderToolbar();
@@ -180,7 +233,7 @@ describe("Toolbar", () => {
   });
 
   it("test_toolbar_pushing_showsThePercentage", () => {
-    resetStore({ aheadBehind: sync(2, 0), pushPull: { op: "push", repoId: REPO, percent: 37 } });
+    resetStore({ aheadBehind: sync(2, 0), pushPull: { op: "push", repoId: REPO, percent: 37, opId: 1 } });
     const { pull, push, refresh } = renderToolbar();
     expect(label(push)).toBe("37%");
     expect(push.title).toBe("Pushing to origin…");
@@ -191,13 +244,13 @@ describe("Toolbar", () => {
 
   // 小 packfile 不觸發進度事件：percent 可能整段推送都是 null（同基準第一格寫 0%）
   it("test_toolbar_pushingWithoutProgress_saysZeroPercent", () => {
-    resetStore({ pushPull: { op: "push", repoId: REPO, percent: null } });
+    resetStore({ pushPull: { op: "push", repoId: REPO, percent: null, opId: 1 } });
     const { push } = renderToolbar();
     expect(label(push)).toBe("0%");
   });
 
   it("test_toolbar_pulling_saysPulling", () => {
-    resetStore({ pushPull: { op: "pull", repoId: REPO, percent: null } });
+    resetStore({ pushPull: { op: "pull", repoId: REPO, percent: null, opId: 1 } });
     const { pull } = renderToolbar();
     expect(label(pull)).toBe("Pulling…");
     expect(pull.title).toBe("Pulling from origin…");
@@ -248,7 +301,7 @@ describe("Toolbar", () => {
     expect(renderToolbar().pull.title).toBe("No remote configured");
   });
 
-  // 上游狀態未知（開 repo 載入中、讀取失敗）：兩顆都停、無計數、標籤維持 Push（子超裁定 F）
+  // 上游狀態未知（開 repo 載入中、讀取失敗）：兩顆都停、無計數、標籤維持 Push
   it("test_toolbar_unknownUpstream_stopsBothWithoutCounts", () => {
     resetStore({ aheadBehind: null });
     const { pull, push, container } = renderToolbar();
@@ -276,7 +329,7 @@ describe("Toolbar", () => {
   });
 
   it("test_toolbar_publishing_saysPublishing", () => {
-    resetStore({ aheadBehind: NO_UPSTREAM, pushPull: { op: "push", repoId: REPO, percent: 50 } });
+    resetStore({ aheadBehind: NO_UPSTREAM, pushPull: { op: "push", repoId: REPO, percent: 50, opId: 1 } });
     expect(renderToolbar().push.title).toBe("Publishing to origin…");
   });
 
@@ -298,7 +351,7 @@ describe("Toolbar", () => {
     expect(mockedPush).not.toHaveBeenCalled();
   });
 
-  // upstream 有設定、追蹤 ref 解析不到（被 prune）：兩顆都能按、無計數、push 不帶 set_upstream（裁定 H）
+  // upstream 有設定、追蹤 ref 解析不到（被 prune）：兩顆都能按、無計數、push 不帶 set_upstream
   it("test_toolbar_unresolvableUpstream_pushesWithoutSettingIt", async () => {
     resetStore({ aheadBehind: UNRESOLVABLE });
     mockedPush.mockResolvedValue({ success: true, upstream_set: null });
@@ -314,7 +367,7 @@ describe("Toolbar", () => {
   });
 
   // upstream 不在 Push 要去的地方（fork：main 追蹤 upstream/main，工具列推 origin）：ahead 0 是對
-  // upstream 算的，origin 落後也會讀成 0 → 不能據此停用 Push。計數同 main 照 upstream 顯示（子超裁定 I）
+  // upstream 算的，origin 落後也會讀成 0 → 不能據此停用 Push。計數同 main 照 upstream 顯示
   it("test_toolbar_upstreamOnAnotherRemote_stillPushes", async () => {
     resetStore({
       repoInfo: { ...INFO, remotes: ["origin", "upstream"] },
@@ -376,7 +429,7 @@ describe("Toolbar", () => {
   });
 
   it("test_toolbar_pushPullStateForOtherRepo_doesNotShowAsTransporting", () => {
-    resetStore({ pushPull: { op: "push", repoId: OTHER, percent: 50 } });
+    resetStore({ pushPull: { op: "push", repoId: OTHER, percent: 50, opId: 1 } });
     const { push } = renderToolbar();
     expect(push.disabled).toBe(false);
     expect(label(push)).toBe("Push");

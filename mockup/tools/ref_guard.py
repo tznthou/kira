@@ -5,9 +5,9 @@
                            [--sizes 1400x900,1200x800] [--out DIR] [--allow branches,diff@empty]
 用途：0b 每批在基準加新狀態時，已認可的狀態必須 0 像素不變（新狀態只能由新參數觸發）。
 判定沿用 fidelity_compare 的計數器（先 selftest；任一 RGB 通道不同即算一像素）。
---allow：本批裁定要改的區塊（allow-rects.js 的名稱，新舊兩版各量一次取聯集）；差異只准落在區內，
+--allow：本批決定要改的區塊（allow-rects.js 的名稱，新舊兩版各量一次取聯集）；差異只准落在區內，
 區外的像素數 = 判定值。`區塊@狀態` 只對 ?state= 清單含那個狀態的參數組生效（比對清單元素，不比子字串：
-0b P4 對照組曾因 state=detachedX 含子字串 state=detached 而空過）；`區塊@鍵=值`（例 pane@tab=prs）只對
+0b 對照組曾因 state=detachedX 含子字串 state=detached 而空過）；`區塊@鍵=值`（例 pane@tab=prs）只對
 帶那個參數的組生效（同樣比整個參數，不比子字串）。
 """
 import argparse
@@ -24,21 +24,23 @@ from fidelity_compare import MOCKUP, REF_FILE, SCALE, diff_pixels, selftest, sh,
 
 ALLOW_JS = TOOLS / "allow-rects.js"
 DEFAULT_PARAMS = ",".join(f"theme={t}&chrome=0{extra}" for extra in ("", "&on=main") for t in ("light", "dark"))
-# 已認可的全部狀態（0b 殼層批 2026-10-05 + graph 狀態與走線 2026-10-08 + 側欄 / 右欄 / diff（P5）起）：每批改基準後跑
-# --approved，必須全 0 px。新狀態定案後加進來；routes 不在內（它就是要拿來當「只有新版認得」的對照組）
+# 已認可的全部狀態（0b 殼層批 2026-10-05 + graph 狀態與走線 2026-10-08 + 側欄 / 右欄 / diff 起）：每批改基準後跑
+# --approved，必須全 0 px。新狀態確定後加進來；routes 不在內（它就是要拿來當「只有新版認得」的對照組）
 SHELL_STATES = ["error-push", "error-pull", "error-refresh", "error-open", "error-auth", "error-signout", "behind", "diverged",
-                "no-upstream", "no-remote", "detached", "signed-out", "connecting", "account-menu"]
+                "no-upstream", "no-remote", "detached", "signed-out", "connecting", "account-menu",
+                # 關視窗時有傳輸在跑（2026-10-23 Safari 認可）：等待提示、通用句、疊在 Clone 對話框的遮罩上
+                "closing", "closing-transfer", "closing-dialog"]
 GRAPH_STATES = ["loading", "empty", "young", "new-branch", "head-beyond", "lodger", "long-refs"]
 PANEL_STATES = ["opening", "pruned", "conflict", "many-changes", "changes-error", "diff-empty", "diff-error", "diff-limits",
                 "diff-many", "error-checkout", "error-commit",
-                # Phase 5 第 0 步（5a，子超 2026-10-11 Safari 認可）：分支清單讀不到（Q-B）
+                # Phase 5（5a，2026-10-11 Safari 認可）：分支清單讀不到
                 "branches-error",
-                # Phase 5 第 0 步追加（5b，子超 2026-10-11 Safari 認可）：雙向控制字元標出來（Q-T）
+                # Phase 5 追加（5b，2026-10-11 Safari 認可）：雙向控制字元標出來
                 "diff-bidi"]
 # PR 分頁的狀態開在分頁上才看得到（?tab=prs）；opening / signed-out / connecting / no-remote 是它們在 PR 分頁的樣子
 PR_TAB_STATES = ["prs-loading", "prs-empty", "prs-rate", "prs-error", "pr-diff-loading", "pr-diff-error", "pr-diff-empty",
                  "opening", "signed-out", "connecting", "no-remote",
-                 # Phase 5 第 0 步（5c，2026-10-12 Safari 認可）：graph 回來前不畫 via（loading 在 PR 分頁才看得到）、
+                 # Phase 5（5c，2026-10-12 Safari 認可）：graph 回來前不畫 via（loading 在 PR 分頁才看得到）、
                  # PR 展開的收合條、PR 太大（GitHub 406 / 1 MB）
                  "loading", "pr-diff-limits", "pr-diff-too-large"]
 APPROVED_PARAMS = ",".join(

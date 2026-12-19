@@ -226,8 +226,16 @@ export function DeviceCodeModal({ flow }: DeviceCodeModalProps) {
 }
 
 function Backdrop({ children }: { children: React.ReactNode }) {
+  // 全窗對話框：站牌提示浮在遮罩上，它的 × 把焦點交回這裡（focusBack 認 role="dialog" + aria-modal），
+  // 不還給遮罩底下出錯的按鈕；可以程式聚焦、不進 Tab 循環，不畫整窗的焦點框
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Connect to GitHub"
+      tabIndex={-1}
+      className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 outline-none"
+    >
       {/* Overlay 標題列下遮罩蓋住了站牌的拖曳區：頂端一條同站牌高的拖曳帶，畫在卡片下（卡片要 relative） */}
       <TitleBarDragStrip />
       {children}

@@ -35,7 +35,7 @@ export function useShellBusy(repoId: string | null): ShellBusy | null {
 /**
  * Changes 的 Commit 與全部 stage 用：只有使用者發起的忙碌擋（commit / push / pull / 按的 Refresh / 分支操作），
  * watcher 與 focus 的背景 refresh 不擋——基準的 busy 沒有背景這回事，而每次 stage 後 400ms watcher 必然 refresh，
- * 擋了的話「stage → 打訊息 → ⌘↩」在大 repo 上每次都有一段被靜默吞掉的窗（獨立審查員 CL-1）。
+ * 擋了的話「stage → 打訊息 → ⌘↩」在大 repo 上每次都有一段被靜默吞掉的窗。
  * 來源不明的 refresh（null）當作使用者的
  */
 export function useUserBusy(repoId: string | null): ShellBusy | null {

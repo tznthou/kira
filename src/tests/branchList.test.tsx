@@ -113,7 +113,7 @@ describe("BranchList", () => {
       branchOpRequestId: 0,
       refreshing: false,
       commitLoading: false,
-      pushPull: { op: null, repoId: null, percent: null },
+      pushPull: { op: null, repoId: null, percent: null, opId: 0 },
       aheadBehind: null,
     });
     useNoticeStore.setState({ notice: null });
@@ -326,7 +326,7 @@ describe("BranchList", () => {
     expect(typeof notice.from === "function" && notice.from()).toBe(rowBtn(container, "feature"));
   });
 
-  // 那一列不在了（分支在外面被刪、watcher 重讀拿掉它）：× 的焦點給清單本身（同 Retry 之後，Q-F），
+  // 那一列不在了（分支在外面被刪、watcher 重讀拿掉它）：× 的焦點給清單本身（同 Retry 之後），
   // 不掉到 body——提示關掉時 × 會重掛，焦點原地不動就是丟了
   it("test_branchList_checkoutFails_rowGoneByDismiss_focusGoesToTheList", async () => {
     useRepoStore.setState({ branches: [MAIN, FEATURE] });
@@ -365,7 +365,41 @@ describe("BranchList", () => {
     expect(typeof notice.from === "function" && notice.from()).toBe(rowBtn(container, "feature"));
   });
 
-  // ⚑ 建立失敗（Q-C）：對話框不關、輸入留著、錯誤寫在對話框裡（站牌的提示會被遮罩蓋住），焦點回輸入框
+  // 傳輸中按的分支操作回 REPO_BUSY：說明請人等 push / pull 跑完；checkout 與刪除上站牌
+  it.each([
+    ["checkout", "Checkout failed."],
+    ["delete", "Delete failed."],
+  ] as const)("test_branchList_%s_repoBusy_saysToWaitForThePushOrPull", async (op, title) => {
+    useRepoStore.setState({ branches: [MAIN, FEATURE] });
+    const busy = { code: "REPO_BUSY", message: "repository is busy" };
+    mocked.checkoutBranch.mockRejectedValue(busy);
+    mocked.deleteBranch.mockRejectedValue(busy);
+    const { container, getByText, getByLabelText } = renderList();
+    if (op === "checkout") {
+      fireEvent.click(rowBtn(container, "feature"));
+      fireEvent.click(getByText("Safe"));
+    } else {
+      fireEvent.click(getByLabelText("Delete branch feature"));
+      fireEvent.click(getByText("Delete"));
+    }
+    await waitFor(() => expect(useNoticeStore.getState().notice).not.toBeNull());
+    const notice = useNoticeStore.getState().notice!;
+    expect([notice.title, notice.detail]).toEqual([title, "Wait for the push or pull."]);
+  });
+
+  // 建立的失敗照樣留在對話框裡
+  it("test_branchList_createRepoBusy_saysToWaitForThePushOrPull_inTheDialog", async () => {
+    useRepoStore.setState({ branches: [MAIN] });
+    mocked.createBranch.mockRejectedValue({ code: "REPO_BUSY", message: "repository is busy" });
+    const { getByText, getByPlaceholderText, findByRole } = renderList();
+    fireEvent.click(getByText("+ New branch"));
+    fireEvent.change(getByPlaceholderText("e.g. feat/awesome-thing"), { target: { value: "topic" } });
+    fireEvent.click(getByText("Create"));
+    const alert = await findByRole("alert");
+    expect(alert.textContent).toBe("Create failed. Wait for the push or pull.");
+  });
+
+  // ⚑ 建立失敗：對話框不關、輸入留著、錯誤寫在對話框裡（站牌的提示會被遮罩蓋住），焦點回輸入框
   it("test_branchList_createFails_staysInTheDialogWithTheError", async () => {
     useRepoStore.setState({ branches: [MAIN] });
     mocked.createBranch.mockRejectedValue({ code: "BRANCH_EXISTS", message: "exists" });
@@ -394,7 +428,7 @@ describe("BranchList", () => {
   });
 
   // 操作進行中對話框關不掉（Escape、點遮罩；Cancel 本來就停用）：關得掉的話，之後的失敗沒有地方說——
-  // 對話框不在了、站牌也不出提示。操作結束就放開：建立失敗留在對話框裡（Q-C），那時要關得掉
+  // 對話框不在了、站牌也不出提示。操作結束就放開：建立失敗留在對話框裡，那時要關得掉
   it("test_branchList_opRunning_dialogStaysOpen_soTheFailureIsReported", async () => {
     useRepoStore.setState({ branches: [MAIN, FEATURE] });
     const op = deferred<{ head_branch: string }>();
@@ -462,7 +496,7 @@ describe("BranchList", () => {
     expect(mocked.createBranch.mock.calls[0][0]).toBe(OTHER);
   });
 
-  // Codex #5：換了 repo 之後才失敗的舊操作，不關新 repo 的對話框、不寫提示
+  // 換了 repo 之後才失敗的舊操作，不關新 repo 的對話框、不寫提示
   it("test_branchList_lateFailureAfterARepoSwitch_touchesNothing", async () => {
     useRepoStore.setState({ branches: [MAIN, FEATURE] });
     const op = deferred<{ head_branch: string }>();
@@ -483,7 +517,7 @@ describe("BranchList", () => {
     expect(useNoticeStore.getState().notice).toBeNull();
   });
 
-  // ---- 清單讀不到（Q-B）與 Retry 的焦點（Q-F）----
+  // ---- 清單讀不到與 Retry 的焦點 ----
 
   it("test_branchList_readError_oneLineWithRetry", () => {
     useRepoStore.setState({ branchesError: true });

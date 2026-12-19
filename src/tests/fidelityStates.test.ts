@@ -33,7 +33,7 @@ const REFERENCE: Array<[label: string, on: string | null, states: string[], lett
   ["headBeyond", null, ["head-beyond"], "O", "odo"],
   ["lodger", null, ["lodger"], "T", "rokusho"],
   ["longRefs", null, ["long-refs"], "T", "rokusho"],
-  // ?on= 在狀態之後（Phase 5 5a 第 0 步）：lodger 加進來的 release/0.1 切得過去，換上自己的 A / 辰砂（決策 D）；
+  // ?on= 在狀態之後（Phase 5 5a）：lodger 加進來的 release/0.1 切得過去，換上自己的 A / 辰砂；
   // 基準的 on-after-state 流程讀出（2026-10-11，mockup 工作副本）
   ["lodgerOnRelease", "release/0.1", ["lodger"], "A", "shinsha"],
 ];
@@ -166,12 +166,23 @@ describe("fidelity states: data transforms", () => {
   });
 
   it("test_fidelityStates_viewOnlyStates_leaveTheDataAlone", () => {
-    for (const s of ["account-menu", "error-push", "error-pull", "error-refresh", "error-open", "error-signout", "error-checkout"]) {
+    for (const s of [
+      "account-menu",
+      "error-push",
+      "error-pull",
+      "error-refresh",
+      "error-open",
+      "error-signout",
+      "error-checkout",
+      "closing",
+      "closing-transfer",
+      "closing-dialog",
+    ]) {
       expect(fixtureFor(null, [s]), s).toEqual(shared());
     }
   });
 
-  // ---- 側欄的狀態（Phase 5 5a，基準 0b P5）----
+  // ---- 側欄的狀態（Phase 5 5a，照基準）----
 
   // origin 刪了 fix/toolbar-jump、fetch --prune：追蹤分支沒了，upstream 設定還在 → pruned、沒有計數
   it("test_fidelityStates_pruned_upstreamSetButItsRemoteGone", () => {
@@ -191,7 +202,7 @@ describe("fidelity states: data transforms", () => {
     expect({ ...d, pending: [] }).toEqual(shared());
   });
 
-  // ---- 右欄的狀態（5c step 9，基準 0b P5 §4） ----
+  // ---- 右欄的狀態（5c，照基準） ----
 
   it("test_fidelityStates_conflict_threeFilesAndWhatMergedCleanly", () => {
     const d = fixtureFor(null, ["conflict"]);
@@ -234,7 +245,7 @@ describe("fidelity states: data transforms", () => {
     const rate = fixtureFor(null, ["prs-rate"]).failures[0];
     expect(rate.cmd).toBe("github_get_prs");
     expect(rate.error.code).toBe("RATE_LIMITED");
-    // 重置時刻 14:32 台北，在凍結的「現在」14:31 之後（Q-R）
+    // 重置時刻 14:32 台北，在凍結的「現在」14:31 之後
     expect(rate.error.reset_at).toBe(Math.floor(fx.NOW / 1000) + 60);
     expect(rate.log).toBe("[kira] getPRs failed: RATE_LIMITED");
     const err = fixtureFor(null, ["prs-error"]).failures[0];
@@ -253,11 +264,11 @@ describe("fidelity states: data transforms", () => {
     // 太大：app 不記 console，帳本要它丟了但沒被記
     const large = fixtureFor(null, ["pr-diff-too-large"]).failures[0];
     expect([large.cmd, large.error.code, large.silent]).toEqual(["github_get_pr_diff", "PR_DIFF_TOO_LARGE", true]);
-    // 預設：#38 展開是它全部的檔（D11）
+    // 預設：#38 展開是它全部的檔
     expect(shared().prDiffs[38].length).toBeGreaterThan(1);
   });
 
-  // 開 repo 時讀不到分支清單（Q-B）：假後端回後端形狀的 GIT_ERROR 一次，記在帳上
+  // 開 repo 時讀不到分支清單：假後端回後端形狀的 GIT_ERROR 一次，記在帳上
   it("test_fidelityStates_branchesError_failsTheListOnceOnTheLedger", () => {
     const d = fixtureFor(null, ["branches-error"]);
     expect(d.failures).toEqual([
@@ -312,7 +323,7 @@ describe("fidelity states: graph states match the reference's hand-written data"
     expect(stationsOf(null, []).stations).toEqual(DEFAULT_STATIONS);
   });
 
-  // 基準 0b P4 起的預設是截斷：最舊那站 86023a3 的 parent 都不在清單內，真後端取滿上限就回 truncated
+  // 基準的預設是截斷：最舊那站 86023a3 的 parent 都不在清單內，真後端取滿上限就回 truncated
   // （頁尾與線的淡出靠它；語意對真後端傾印的比對在 mockup/tools/fixture_semantics.mjs）
   it("test_fidelityStates_default_isATruncatedWindow", () => {
     const { d } = stationsOf(null, []);
@@ -321,7 +332,7 @@ describe("fidelity states: graph states match the reference's hand-written data"
     expect(d.graph.commits.at(-1)?.parents.every((p) => !listed.has(p))).toBe(true);
   });
 
-  // 視窗外的分支（0b P5，Phase 5 5a step 3）：在 graph.branches、tip 不在 commits，本機與 origin 是不同的
+  // 視窗外的分支（Phase 5 5a）：在 graph.branches、tip 不在 commits，本機與 origin 是不同的
   // commit（↑1 ↓2）；路線圖給它 line = null 的 ref，23 站不變（上一條守）；no-remote 下沒有計數
   it("test_fidelityStates_default_hasABranchBeyondTheWindow", () => {
     const { d, routes } = stationsOf(null, []);
@@ -381,7 +392,7 @@ describe("fidelity states: graph states match the reference's hand-written data"
     expect(d.recentRepos[0].path).toBe(d.repoInfo.path);
   });
 
-  // 基準 1959-1969：欄與顏色全不變，HEAD 寄宿在主幹那站，強調色是分支自己的辰砂（決策 D）
+  // 基準 1959-1969：欄與顏色全不變，HEAD 寄宿在主幹那站，強調色是分支自己的辰砂
   it("test_fidelityStates_newBranch_headLodgesOnTheTrunk", () => {
     const { stations, routes, d } = stationsOf(null, ["new-branch"]);
     expect(stations).toEqual(DEFAULT_STATIONS);
@@ -429,7 +440,7 @@ describe("fidelity states: graph states match the reference's hand-written data"
   });
 });
 
-// diff 區的狀態（Phase 5 5b，基準 0b P5 的 applyState 與示範資料）：diff 跟著狀態走、要看的站不是 HEAD 時選它
+// diff 區的狀態（Phase 5 5b，基準的 applyState 與示範資料）：diff 跟著狀態走、要看的站不是 HEAD 時選它
 describe("fidelity states: the diff follows the state", () => {
   const paths = (d: FixtureData, short: string) => diffOf(d, fx.full(short)).files.map((f) => f.path);
 
@@ -467,7 +478,7 @@ describe("fidelity states: the diff follows the state", () => {
     expect(paths(d, "c9e41f2")).toEqual(["src-tauri/Cargo.lock", ...paths(fixtureFor(null, []), "c9e41f2")]);
   });
 
-  // 只補檔尾換行的檔：libgit2 對它實際給的 hunk（Q-N，throwaway repo 實測）
+  // 只補檔尾換行的檔：libgit2 對它實際給的 hunk（throwaway repo 實測）
   it("test_fidelityStates_diffLimits_newlineOnlyFileIsLibgit2sHunk", () => {
     const cap = diffOf(fixtureFor(null, ["diff-limits"]), fx.full("63421cf")).files[6];
     const [hunk] = cap.hunks;
@@ -514,7 +525,7 @@ describe("fidelity states: the diff follows the state", () => {
 
   it("test_fidelityStates_diffError_failsTheDiffOnceOnTheLedger", () => {
     const d = fixtureFor(null, ["diff-error"]);
-    // getDiff 只印錯誤碼（安全檢查 M01）：帳上寫它印的那一行，入口精確比對
+    // getDiff 只印錯誤碼：帳上寫它印的那一行，入口精確比對
     expect(d.failures).toEqual([
       {
         cmd: "git_get_diff",

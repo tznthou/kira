@@ -25,7 +25,7 @@ export function RecentRepoItem({
       onClick={onOpen}
       disabled={disabled}
       title={path}
-      className="w-full text-left px-3 py-2 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50 rounded text-sm transition-colors"
+      className="w-full text-left px-3 py-2 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-50 rounded text-sm transition-colors ease-out"
     >
       <div className="truncate font-medium text-text-primary">{basename}</div>
       <div className="flex items-center justify-between gap-2">

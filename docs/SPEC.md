@@ -74,7 +74,10 @@ Clone 流程不收任意 path：`pick_clone_dest` 是唯一的 dest 寫入點（
 
 未知 / 失效的 `repo_id` 一律回 `INVALID_REPO_ID`。
 
-mutating 指令（`git_stage_file` / `git_unstage_file` / `git_commit` / `git_push` / `git_pull`）在 backend 取 per-repo write lock，避免並發 read-modify-write index 互相覆蓋。
+寫入類指令在 backend 取 per-repo write lock，避免並發 read-modify-write index 互相覆蓋：
+
+- `git_stage_file` / `git_unstage_file` / `git_stage_all` / `git_unstage_all` / `git_commit` / `git_create_branch` / `git_delete_branch` / `git_checkout_branch` 是 sync command（跑在主執行緒），拿不到鎖就回 `REPO_BUSY`、不等。sync command 在主執行緒上依序跑、彼此不會同時拿鎖，拿不到只會發生在同一個 repo 的 push / pull 正拿著鎖時；之後有寫入指令移出主執行緒的話，這個前提要重看。前端的失敗提示標題照各操作原本的（例：「Stage failed.」），說明一律「Wait for the push or pull.」（`src/lib/tauri.ts` 的 `isRepoBusy`）；建立分支的失敗照樣寫在對話框裡
+- `git_push` / `git_pull` 是 async command，在背景執行緒上排隊等鎖（同一個 repo 的依序跑，不同 repo 的可以同時跑），不回 `REPO_BUSY`
 
 ### Webview CSP
 
@@ -146,6 +149,7 @@ Output: CloneStartResult {
         }
 Error:  "INVALID_URL" | "INVALID_PATH" | "DEST_EXISTS"
         | "INSUFFICIENT_DISK_SPACE"
+        | "CANCELLED"   // 程式已決定結束（見「結束與關視窗」），不開始 clone
 Side:   非同步啟動 clone（#[tauri::command(async)] + tokio::spawn_blocking）。
         後續透過 clone:progress 與 clone:done event 帶 clone_id 推送狀態。
 Note:   url 必須符合：HTTPS only / 不含 userinfo（`https://token@...` 直接
@@ -305,14 +309,14 @@ Note:   binary / too_large / omitted 有值時 hunks=[]，前端在那個檔的�
 ```
 Input:  { repo_id: String, path: String }
 Output: { success: bool }
-Error:  "INVALID_REPO_ID" | "FILE_NOT_FOUND" | "REPO_NOT_OPEN"
+Error:  "INVALID_REPO_ID" | "FILE_NOT_FOUND" | "REPO_NOT_OPEN" | "REPO_BUSY"
 ```
 
 #### `git_unstage_file`
 ```
 Input:  { repo_id: String, path: String }
 Output: { success: bool }
-Error:  "INVALID_REPO_ID" | "FILE_NOT_STAGED"
+Error:  "INVALID_REPO_ID" | "FILE_NOT_STAGED" | "REPO_BUSY"
 ```
 
 #### `git_commit`
@@ -320,21 +324,70 @@ Error:  "INVALID_REPO_ID" | "FILE_NOT_STAGED"
 Input:  { repo_id: String, message: String }
 Output: { oid: String }
 Error:  "INVALID_REPO_ID" | "NOTHING_TO_COMMIT" | "EMPTY_MESSAGE" | "REPOSITORY_NOT_CLEAN"
+        | "REPO_BUSY"
 ```
 
 #### `git_push`
 ```
-Input:  { repo_id: String, remote: String, branch: String }
-Output: { success: bool }
-Error:  "INVALID_REPO_ID" | "AUTH_FAILED" | "NETWORK_ERROR" | "REJECTED"
-Side:   Tauri event 回傳進度
+Input:  { repo_id: String, remote: String, branch: String, set_upstream: bool }
+Output: PushResult {
+          success: bool,              // 回傳時一律 true（失敗走 Error）
+          upstream_set: Option<bool>  // null：沒要求 set_upstream；true：upstream 已設定（原本就有或這次設好）；
+                                      // false：要求了但沒設成，push 本身已成功
+        }
+Error:  "INVALID_REPO_ID" | "REPO_NOT_OPEN" | "REPOSITORY_NOT_CLEAN" | "INVALID_REMOTE"
+        | "INVALID_BRANCH_NAME" | "REJECTED" | "NETWORK_ERROR" | "AUTH_FAILED"
+        | "ACCESS_DENIED" | "CANCELLED" | "GIT_ERROR"
+Side:   git-progress event 回報進度（見「push / pull 共通」）
+Note:   把 refs/heads/<branch> 推到 remote 的同名分支。set_upstream=true 而分支還沒有
+        upstream 設定時（看 .git/config 的 branch.<name>.remote / merge：追蹤 ref 被 prune
+        的 fork 不算沒有、不覆寫），push 成功後設成 <remote>/<branch>；選了立刻結束（見
+        「結束與關視窗」）就不寫設定，回 upstream_set: false。
+        REPOSITORY_NOT_CLEAN：merge / rebase / cherry-pick 進行中。
+        REJECTED：遠端不肯更新這個分支，有兩種來源：打包前就發現遠端有本機沒有的 commit
+        （non-fast-forward）；或遠端對這個 ref 回了拒絕——推的期間別人先推了、保護分支、
+        hook 擋下（只看有沒有回，不讀內容）。站牌一律寫「Pull first.」，保護分支與 hook
+        擋下的照做也沒用。本機路徑 / file:// 的遠端例外：推的期間別人先推了不會被拒，推完
+        直接蓋掉（libgit2 的 local transport 更新 ref 時不比對舊值）。
+        ssh 網址回 NETWORK_ERROR（libgit2 沒開 ssh）。
 ```
 
 #### `git_pull`
 ```
 Input:  { repo_id: String, remote: String, branch: String }
-Output: { commits_added: u32 }
-Error:  "INVALID_REPO_ID" | "CONFLICT" | "NETWORK_ERROR" | "AUTH_FAILED"
+Output: { commits_added: u32 }   // fast-forward 加進來的 commit 數；已經是最新的是 0
+Error:  "INVALID_REPO_ID" | "REPO_NOT_OPEN" | "REPOSITORY_NOT_CLEAN" | "INVALID_REMOTE"
+        | "INVALID_BRANCH_NAME" | "CONFLICT" | "NETWORK_ERROR" | "AUTH_FAILED"
+        | "ACCESS_DENIED" | "INSUFFICIENT_DISK_SPACE" | "CANCELLED" | "GIT_ERROR"
+Side:   git-progress event 回報進度（見「push / pull 共通」）
+Note:   fetch remote 上的 <branch>，再 fast-forward；分叉了（要 merge）回 CONFLICT，這時
+        fetch 已更新追蹤 ref。先 checkout 再移動分支：checkout 失敗時分支不動。
+        遠端刪掉了這個分支、`remote.<name>.prune`（沒設看 `fetch.prune`）開著：追蹤 ref 被 prune，
+        回 GIT_ERROR、分支不動；沒開 prune 時追蹤 ref 留著，照它停的位置快轉（git pull 在這時會失敗）。
+        REPOSITORY_NOT_CLEAN：merge / rebase / cherry-pick 進行中，或工作目錄有已追蹤檔的
+        改動（未追蹤的不擋）。
+        HEAD 是 unborn（還沒有 commit）時，第一次 pull 建立 refs/heads/<branch>。
+```
+
+#### push / pull 共通
+
+- **執行緒**：async command（`rename_all = "snake_case", async`），git2 的部分在 `spawn_blocking` 裡跑，不佔主執行緒——傳輸期間視窗拖得動、其他 IPC 收得到。在背景執行緒上排隊等 write lock（見 IPC Capability Model）；排隊與傳輸都算進「結束與關視窗」的等待。git2 的部分 panic（只有 dev / 測試會發生，打包版是 `panic = "abort"`）回 `GIT_ERROR`
+- **認證**：token 在操作開始時從 keychain 讀一次，libgit2 每次要認證（遠端回 401 後重送，最多 15 輪）交的都是這一把，途中重新登入也不會換；只交給 GitHub 的 HTTPS 網址。要認證時沒有可交的 token（沒登入、keychain 讀不到、remote 不是 GitHub 的 HTTPS）→ `GIT_ERROR`（前端「Push failed.」/「Pull failed.」）
+- **`AUTH_FAILED` 與 `ACCESS_DENIED`**：交出過 token、以 `NETWORK_ERROR` 或 `AUTH_FAILED` 結束時，拿那一把問 GitHub 的 `/user`（10 秒上限）：
+  - 401 → token 確定不能用了：keychain 存的仍是它才刪（比對與刪除在同一把鎖裡，同 `github_get_prs`），回 `AUTH_FAILED`，前端照 PR 路徑重設登入狀態（登入代號沒變才重設，`invokeWithAuthGuard`）
+  - 2xx 或問不到（離線、rate limit）→ token 不動，`AUTH_FAILED` 改成 `ACCESS_DENIED`，`NETWORK_ERROR` 照舊
+  - 沒交出過 token 的 `AUTH_FAILED`（401 沒給支援的認證方式；macOS / Linux 的 libgit2 才會這樣回）→ `ACCESS_DENIED`
+  - 所以 push / pull 回 `AUTH_FAILED` 只有一種情況：GitHub 對交出去的那把 token 回 401。撤銷的 token（GitHub 一直回 401，libgit2 重送到上限回的是 `NETWORK_ERROR`）因此會被忘掉、登出；`ACCESS_DENIED` 前端寫「Push failed.」/「Pull failed.」，不動登入狀態
+- **`CANCELLED`**：程式已決定結束（見「結束與關視窗」）。之後才送到、或排隊等鎖時決定的，在登記或拿到鎖時回，不碰 repo；pull 在下載之後遇到「立刻結束」時回，不更新追蹤 ref、不 checkout（下載的 pack 物件留著）
+- **傳輸中分支在外部換了**：有 push 或 pull 在跑時（不管哪個 repo），前端略過 focus 與 watcher 觸發的背景 refresh（原因見「結束與關視窗」的防手震）；其中 watcher 的事件照樣重讀 repo 資訊（`git_get_repo_info`），focus 那條什麼都不讀；graph 與領先 / 落後計數要等傳輸全部結束時補的那次 refresh 才讀。站牌上的分支讀自 graph 的 `head`（`git_get_graph` 回的 HeadInfo），Push / Pull 用的分支讀自 `RepoInfo.head_branch`，所以傳輸中在外部 `git switch` 之後兩邊會暫時對不上：站牌還寫舊分支、計數也還是舊分支的，Push 要推的已經是新分支——不擋的話，按下去推的是站牌沒寫的分支，而且不設 upstream。因此站牌有畫出 HEAD（HeadInfo 的 `oid` 或 `branch` 至少一個不是 null），而且它的 `branch` 跟 `RepoInfo.head_branch` 不一樣時，Pull 與 Push 都停用，title 寫「Branch changed outside Kira — Refresh to update」（`src/components/Topbar/Toolbar.tsx`）。graph 還沒載入（前端手上沒有 HeadInfo）或 HEAD 讀不到（`oid` 與 `branch` 都是 null，站牌不畫）時不比。使用者自己按的 Refresh 不受傳輸影響、會重讀 graph，最後一個傳輸結束時補的那次 refresh 也會；兩邊對上之後按鈕照原本的條件判斷。停用原因有好幾個時 title 只寫第一個符合的，這條排在「還沒有 commit（unborn）」之後、detached HEAD 之前
+- **進度事件** `git-progress`（payload 見下）：100ms 節流、100% 一定送；小 packfile 可能整段都沒有進度事件。前端只比 `repo_id` 與 `op`，分不出同一個 repo 的兩次同種操作
+
+```
+git-progress payload {
+  repo_id: String,
+  op: "push" | "pull",
+  percent: u32 | null   // 0..=100
+}
 ```
 
 #### `git_get_status`
@@ -383,7 +436,7 @@ Note:   點擊 recent repo 的安全 entry point。Path 必須先在後端 store
         後 webview 注入任意路徑取得 repo_id 做 stage/commit）。
         成功後 backend 內部 bump last_opened（add_canonical_in_dir）。
 
-        ⚠️ 已知 attack model 缺漏 (T13a Codex review)：allowlist 對同
+        ⚠️ 已知 attack model 缺漏 (T13a)：allowlist 對同
         個 webview 不是 secret——惡意 renderer 可 recent_repos_get →
         拿到 stored paths → git_open_recent_repo(path) 取得 repo_id →
         對 historical opened repos 做 stage/commit。攻擊 blast radius
@@ -447,7 +500,7 @@ Input:  { repo_id: String, name: String, base_oid: Option<String> }
 Output: { name: String }
 Error:  "INVALID_REPO_ID" | "INVALID_BRANCH_NAME" | "BRANCH_EXISTS"
         | "BRANCH_NAME_CONFLICT_CASE" | "BASE_NOT_FOUND" | "UNBORN_HEAD"
-        | "REPOSITORY_NOT_CLEAN"
+        | "REPOSITORY_NOT_CLEAN" | "REPO_BUSY"
 Note:   name 驗證走三層：
           1. IPC bounds：length cap (MAX_REFNAME_LEN=250) + NUL reject + 拒
              `refs/` prefix（使用者以為 full ref 但會建出 refs/heads/refs/heads/foo）
@@ -468,7 +521,7 @@ Note:   name 驗證走三層：
 Input:  { repo_id: String, name: String, force: bool }
 Output: { head_branch: String }
 Error:  "INVALID_REPO_ID" | "BRANCH_NOT_FOUND" | "DIRTY_TREE"
-        | "REPOSITORY_NOT_CLEAN" | "CHECKOUT_CONFLICT"
+        | "REPOSITORY_NOT_CLEAN" | "CHECKOUT_CONFLICT" | "REPO_BUSY"
 Note:   force=false → backend 自己跑 status preflight（不依賴 libgit2 safe checkout
         允許 non-conflicting dirty 的行為，那會與 UI 文案「拒絕 fail closed」不符）。
         只要 git_get_status 回有 staged/unstaged tracked change → DIRTY_TREE。
@@ -492,7 +545,7 @@ Note:   force=false → backend 自己跑 status preflight（不依賴 libgit2 s
 Input:  { repo_id: String, name: String, force: bool }
 Output: { success: bool }
 Error:  "INVALID_REPO_ID" | "BRANCH_NOT_FOUND" | "CANNOT_DELETE_CURRENT"
-        | "BRANCH_UNMERGED" | "REPOSITORY_NOT_CLEAN"
+        | "BRANCH_UNMERGED" | "REPOSITORY_NOT_CLEAN" | "REPO_BUSY"
 Note:   current branch 用 Branch::is_head() 前置判（不靠 libgit2 generic error）
         → CANNOT_DELETE_CURRENT 友善訊息。
         force=false → backend 自己跑 merged policy（不能直接接 libgit2
@@ -508,6 +561,44 @@ Note:   current branch 用 Branch::is_head() 前置判（不靠 libgit2 generic 
         Linked worktree write_lock key 用 repo.commondir()。
         mutating，取 per-commondir write_lock + state guard。
 ```
+
+### 結束與關視窗
+
+push / pull 在背景執行緒上跑，程式結束時要等該等的、只切該切的（`src-tauri/src/transport_gate.rs`）。下面的「傳輸」指 push / pull，從送出到結果備好，含排隊等鎖與結束後問 `/user` 的那段；clone 只影響自動關。
+
+- **⌘Q / Dock 結束**（`RunEvent::Exit`，擋不下來）：等全部傳輸結束才結束，寫本機的照寫完；排隊等鎖的在拿到鎖時回 `CANCELLED`。不設上限：網路掛住時一直等，只能強制結束。等待提示亮著時（見下）按 ⌘Q = 立刻結束。不等 clone（被切斷時目的地留半個 `.git`）
+- **關視窗**（紅色按鈕、⌘W；Windows / Linux 的 × 與 Alt+F4）：沒有傳輸在跑就照常關。有的話第一次擋下：送 `transport:close-pending`、把視窗叫到前面，前端在站牌顯示等待提示，視窗照常可以操作。之後：
+  - 傳輸與 clone 都成功結束 → 送 `transport:close-ready`，前端確認（`app_close_now`）才結束
+  - 有一個以失敗結束 → 這一輪取消，送 `transport:close-cancelled`，前端把等待提示換成失敗句、視窗留著。使用者要求過取消的 clone 不算失敗
+  - 等待提示不見了（Keep open、使用者發起的操作、失敗句蓋過去、打開全窗對話框）→ 前端送 `app_cancel_close`，不自動關；開始 clone 時後端也清掉這一輪
+  - 提示還在時再按一次 → 立刻結束，只切網路段：還在網路段的隨程式結束被切掉，先走到寫本機的分段點的回 `CANCELLED`、不寫（pull 等於沒做：追蹤 ref、`FETCH_HEAD`、工作目錄都不動，只有下載的 pack 物件留著；push 在伺服器端成不成功看當時的進度，本機不寫 upstream 設定）；正在寫本機的（pull 的更新追蹤 ref、prune、checkout 與移動分支，push 寫 upstream 設定）寫完才結束，視窗先消失。pull 例外：下載段收完 pack 之後，libgit2 會把 shallow 清單寫一次（先寫 `.git/shallow.lock` 再改名，沒有淺層 clone 時隨即刪掉），這也在網路段裡，切在那一刻可能留下 `shallow.lock`：lock 一直留著，之後每次遠端有新東西的 pull 第一次回 `GIT_ERROR`、再按一次才成功（第一次已經收下 pack，第二次沒東西要下載、不寫 shallow 清單），要手動刪掉才不再發生。push 例外：遠端收下之後更新本機追蹤 ref 的那一刻還在網路段裡（libgit2 的 push 沒有把它拆出來的介面），切在那一刻可能留下 `refs/remotes/<remote>/<branch>.lock`，之後 pull 一直回 `GIT_ERROR`，要手動刪掉；遠端是本機路徑或 `file://` 時，libgit2 在網路段直接寫遠端 repo 的 ref，`.lock` 留在遠端那邊
+  - 防手震：跟上一次擋下相隔未滿 500ms 的關閉當成同一下（照樣擋下，不立刻結束、不開新的一輪）——連點兩下關閉不會變成立刻結束。量的是主執行緒處理這一下的時刻，所以前端在有傳輸時略過 focus 與 watcher 觸發的背景 refresh（全部結束時補一次），close-pending 之後 600ms 內也不送傳輸剛結束時的補讀，免得主執行緒上的讀取把同一下拖成兩下。⌘Q 不看防手震
+- 決定結束之後才送到的傳輸在登記時就回 `CANCELLED`，clone 在准入時回 `CANCELLED`
+
+#### `app_cancel_close`
+```
+Input:  { close_id: u64 }
+Output: null
+Note:   sync command。close_id 是等待中的那一輪才清掉（不自動關）；過期的不動。
+```
+
+#### `app_close_now`
+```
+Input:  { close_id: u64 }
+Output: null
+Note:   sync command。前端收到 close-ready、站牌還是那一輪的等待提示時呼叫。後端在鎖裡重查：
+        還是同一輪、沒有傳輸與 clone 在跑、還沒決定結束 → 結束程式（不再走一次關視窗）；否則不動。
+```
+
+#### Transport Events
+```
+transport:close-pending   payload { close_id: u64 }                   // 第一次關閉被擋下，開新的一輪（序號遞增）
+transport:close-ready     payload { close_id: u64 }                   // 傳輸與 clone 都結束、這一輪還在等：請前端確認
+transport:close-cancelled payload { op: "push" | "pull" | "clone" }   // 有一個以失敗結束，這一輪取消
+```
+- 前端收到 close-cancelled 時，站牌是等待提示（不管哪一輪）才換：push / pull 換成「Push failed.」/「Pull failed.」（那次 settle 時再換成具體那句：換過 repo 的也一樣，句子不說是哪個 repo；被同一個 repo 較新的一次取代的不說），clone 只撤下等待提示（錯誤畫在 Clone 對話框裡）
+- 送到前端的先後不一定照發生的順序（主執行緒的 emit 當場送，背景執行緒的排進事件迴圈）：一致性靠序號與確認——取消只清同一輪，自動關要前端確認
+- 前提：`tauri-runtime-wry` 沒開 `tracing` feature（開了的話背景執行緒的 emit 改成等主執行緒，⌘Q 時跟 `Exit` 裡的等待互卡）；升級或加 feature 時查 `Cargo.lock`
 
 ---
 

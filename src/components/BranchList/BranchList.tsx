@@ -35,13 +35,13 @@ const rowButton = (list: HTMLElement | null, name: string) =>
  * 側欄的分支清單（v8 基準 `renderBranches`，Phase 5 5a）：本機在前、遠端在後，各自依名稱排（同 graph 的
  * `byName`，後端不排）；圓標照路線圖（`legendRoundel`，graph 還沒回來是骨架圓點）；目前分支的 ↑↓ 跟工具列
  * 同源（aheadBehind），其他本機分支灰字（branchStats）。點列 checkout、× 刪除，舊的 Safe / Force 對話框照用
- * （P6 換）。忙碌時（refresh / commit / push / pull，含 watcher 的背景 refresh）列不變淡，aria-disabled +
+ * （Phase 6 換）。忙碌時（refresh / commit / push / pull，含 watcher 的背景 refresh）列不變淡，aria-disabled +
  * title 說原因。detached HEAD 不畫虛擬列：站牌已經寫了。
  *
- * 分支操作失敗：checkout / 刪除關掉對話框、站牌提示、× 後焦點回那一列；建立失敗留在對話框裡（Q-C）。
+ * 分支操作失敗：checkout / 刪除關掉對話框、站牌提示、× 後焦點回那一列；建立失敗留在對話框裡。
  * 操作進行中對話框關不掉（Escape、點遮罩；Cancel 本來就停用），結果一定有地方說。
- * await 之後 repo 或對話框換了，晚到的結果不碰新的畫面（Codex #5）。
- * 清單讀不到（Q-B）：一行錯誤 + Retry；Retry 後焦點留在清單上，再失敗交給新的 Retry（Q-F）
+ * await 之後 repo 或對話框換了，晚到的結果不碰新的畫面。
+ * 清單讀不到：一行錯誤 + Retry；Retry 後焦點留在清單上，再失敗交給新的 Retry
  */
 export function BranchList({ routes, head }: { routes: RouteMap | null; head: HeadInfo | null }) {
   const repoId = useRepoStore((s) => s.repoId);
@@ -71,6 +71,8 @@ export function BranchList({ routes, head }: { routes: RouteMap | null; head: He
   const [retried, setRetried] = useState(0);
 
   const openDialog = (spec: DialogSpec) => {
+    // 打開全窗對話框 = 使用者開始做別的事：等待中的關閉跟著取消（失敗提示留著）
+    useNoticeStore.getState().clearWaiting();
     const id = ++dialogSeq.current;
     activeDialog.current = id;
     setCreateError(null);
@@ -99,15 +101,21 @@ export function BranchList({ routes, head }: { routes: RouteMap | null; head: He
     return { local: sorted(all.filter((b) => !b.is_remote)), remote: sorted(all.filter((b) => b.is_remote)) };
   }, [branches]);
 
-  // 其他本機分支的 ↑↓：一次最多 20 個，沒有的才讀
+  // 其他本機分支的 ↑↓：一次最多 20 個，沒有的才讀。背景 refresh 跑到一半傳輸開始了（清單在那之後才回來）：stats 是
+  // 主執行緒上的 sync 讀取，會拖慢關閉的防手震，先不讀、記成欠一次（全部結束時的補刷會重讀）。使用者發起的照讀
   useEffect(() => {
     if (local.length === 0) return;
     const missing = local.filter((b) => branchStats[b.name] === undefined).map((b) => b.name);
     if (missing.length === 0) return;
+    const s = useRepoStore.getState();
+    if (s.transfersInFlight > 0 && s.refreshing && s.refreshSource === "background") {
+      useRepoStore.setState({ refreshOwed: true });
+      return;
+    }
     void refreshBranchStats(missing.slice(0, 20));
   }, [local, branchStats, refreshBranchStats]);
 
-  // Retry 之後（Q-F）：再失敗、焦點還在清單上 → 新的 Retry；讀取中使用者把焦點移走了就不動
+  // Retry 之後：再失敗、焦點還在清單上 → 新的 Retry；讀取中使用者把焦點移走了就不動
   useEffect(() => {
     if (retried === 0) return;
     if (useRepoStore.getState().branchesError && document.activeElement === listRef.current) {
@@ -129,7 +137,7 @@ export function BranchList({ routes, head }: { routes: RouteMap | null; head: He
     // 第二次的結果又會因為對話框已經被第一次關掉而沒有地方說
     if (running.current !== 0 && running.current === myDialog) return;
     const stillOurs = () => useRepoStore.getState().repoId === myRepo && activeDialog.current === myDialog;
-    // 按了才失敗的操作：開始時清掉站牌上的提示（殼層規則延伸，0b P5 §3.1）
+    // 按了才失敗的操作：開始時清掉站牌上的提示（殼層規則延伸）
     useNoticeStore.getState().clear();
     setCreateError(null);
     running.current = myDialog;
@@ -148,7 +156,7 @@ export function BranchList({ routes, head }: { routes: RouteMap | null; head: He
       useNoticeStore.getState().show({
         ...text,
         // 只在同一個 repo 裡找；那一列不在了（分支在外面被刪、watcher 重讀拿掉它）就給清單本身（同 Retry
-        // 之後，Q-F）——提示關掉時 × 會重掛，焦點原地不動就是掉到 body
+        // 之後）——提示關掉時 × 會重掛，焦點原地不動就是掉到 body
         from: () =>
           useRepoStore.getState().repoId === myRepo ? (rowButton(listRef.current, branch) ?? listRef.current) : null,
       });
@@ -323,7 +331,7 @@ function YourCounts({ aheadBehind }: { aheadBehind: AheadBehindInfo | null }) {
   );
 }
 
-/** 其他本機分支：只有灰字，金箔留給你所在的線（0b Q4 (b)；基準 `others()`）。沒有 remote 就沒得比 */
+/** 其他本機分支：只有灰字，金箔留給你所在的線（基準 `others()`）。沒有 remote 就沒得比 */
 function OtherCounts({
   stats,
   branch,

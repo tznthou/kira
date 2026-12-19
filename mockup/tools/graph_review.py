@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Phase 0b P4 graph 狀態審查材料：總覽對照圖（亮｜暗並排）+ Safari 用的索引頁。
+"""Phase 0b graph 狀態檢視材料：總覽對照圖（亮｜暗並排）+ Safari 用的索引頁。
 
-用法：python3 graph_review.py [--out DIR]   預設 ~/Documents/kira-v8-compare/graph-0b/<日期-時間>/（已存在就拒絕：審查圖不覆蓋）
+用法：python3 graph_review.py [--out DIR]   預設 ~/Documents/kira-v8-compare/graph-0b/<日期-時間>/（已存在就拒絕：檢視圖不覆蓋）
 每列 = 一個狀態（或一個候選），裁切站牌 + graph 區（css px 框），@2x 縮半。
 """
 import argparse
@@ -28,7 +28,7 @@ ROWS = [
     ("歷史的盡頭", "第一批 commit：根 commit 是終點橫槓（線的兩端同款）", "state=young", (1400, 900), TOP),
     ("歷史的盡頭", "HEAD 在視窗外 · 捲到底：頁尾多一行金箔提示，圖上沒有金箔", "state=head-beyond&scroll=end", (1400, 900), TOP),
     ("開 repo", "載入中：graph 還沒回來（其餘已回來；Switch repo / Open / Clone 等開完）", "state=loading", (1400, 900), TOP),
-    ("開 repo", "空 repo（git init 後還沒有 commit）· 站牌顯示分支名（子超 Q1）", "state=empty", (1400, 900), TOP),
+    ("開 repo", "空 repo（git init 後還沒有 commit）· 站牌顯示分支名", "state=empty", (1400, 900), TOP),
     ("寄宿 ref（路線規則決策 C / D）", "剛開的分支 feat/v8-graph：金箔在主幹站、pill 帶自己的字母、強調色 = 自己的偏好色", "state=new-branch", (1400, 900), TOP),
     ("寄宿 ref（路線規則決策 C / D）", "release/0.1 停在 #36 的 merge 上，沒有自己的線 → 空心無字圓標（子超定）", "state=lodger", (1400, 900), TOP),
     ("ref 的寫法（子超定）", "同一條線的 remote 停在同一站只寫 origin（預設畫面 e81d6b0、dd9ba36 兩列因此改了）", "", (1400, 900), TOP),

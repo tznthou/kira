@@ -11,8 +11,9 @@ import {
   type CloneProgressPayload,
   type RepoOpenResult,
 } from "@/lib/tauri";
+import { useRepoStore } from "@/stores/repoStore";
 
-// State machine — 6 階段（plan v3 Section 5）：
+// State machine — 6 階段：
 //
 //   idle           User 輸入 URL/dest，尚未送 IPC。
 //   starting       已呼 cloneStart()，等 Promise resolve/reject。close 需先
@@ -78,6 +79,14 @@ export interface UseCloneFlowResult {
 // listener payload，避免 reopen modal 看到上一輪的 in-flight 殘留。
 export function useCloneFlow({ open, onOpened }: UseCloneFlowOptions): UseCloneFlowResult {
   const [state, setState] = useState<CloneFlowState>({ kind: "idle" });
+
+  // 有 clone 在跑（全域）：關視窗的等待提示據此不說是哪一種傳輸——自動關也等 clone（useCloseEvents）
+  const running =
+    state.kind === "starting" || state.kind === "in-flight" || state.kind === "cancelling" || state.kind === "opening";
+  useEffect(() => {
+    useRepoStore.setState({ cloneInFlight: running });
+    return () => useRepoStore.setState({ cloneInFlight: false });
+  }, [running]);
 
   // Mirror onOpened in a ref so the listener closure always calls the
   // latest callback without re-attaching the listener on every render.
@@ -257,8 +266,8 @@ export function useCloneFlow({ open, onOpened }: UseCloneFlowOptions): UseCloneF
       const ui = mapCloneError(err);
       if (ui.code === "INVALID_CLONE_ID") {
         // settled — wait for the done event we must have received or are
-        // about to receive (SPEC.md `git_clone_cancel` Note + Codex
-        // finding #5).
+        // about to receive
+        // (SPEC.md `git_clone_cancel` Note).
         return;
       }
       // any other error during cancel is unusual; surface to UI but don't
@@ -310,7 +319,7 @@ export function useCloneFlow({ open, onOpened }: UseCloneFlowOptions): UseCloneF
     // replay" path as a first attempt. Without clearing the prior session's
     // refs, routeEvent would dispatch new clone_id events through the live
     // handlers but cloneIdRef.current still holds the old id — the events
-    // get matched against the wrong id and dropped (Codex review finding).
+    // get matched against the wrong id and dropped.
     resetSessionRefs();
     setState({ kind: "starting" });
 
@@ -346,7 +355,7 @@ export function useCloneFlow({ open, onOpened }: UseCloneFlowOptions): UseCloneF
         // 例外：buffer 已 replay terminal event 時跳過 — 否則 setState
         // cancelling 覆蓋剛入的 done-err / opening 狀態，後續 triggerCancel
         // 對 settled clone_id 拿 INVALID_CLONE_ID swallow，UI 永遠等不到
-        // 下一個 done（Codex 審查發現）。
+        // 下一個 done。
         const pendingClose = closeRequestedRef.current;
         closeRequestedRef.current = false;
         if (pendingClose && !replayedTerminal) {

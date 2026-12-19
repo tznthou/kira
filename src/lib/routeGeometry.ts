@@ -5,7 +5,7 @@
  * 照搬設計基準 `mockup/v8-kirazuri-lines-sys.html` 的 `edges()`（1041-1090）與 `drawMap()`（1092-1172）。
  * graph 元件只把這裡的輸出原樣轉成 JSX，所以數字與字串的產生法要與基準逐字相同：座標用同一個算式、
  * 同樣的運算順序（洞的 y 可能是浮點數，算式換個寫法尾數就可能不同），字串用檔尾的 helper 產生。
- * 走線規則（`.claude/pi-plans/v8-0b-graph-states.md` §2.3.2，子超 2026-10-08 定案）：
+ * 走線規則：
  *
  * 1. 連接線（fork / merge / 視窗外 merge）跨 1–2 欄且 dx ≤ dy → 單一 45°：fork 在 parent 端轉、
  *    merge 在自己這端轉。
@@ -20,7 +20,7 @@
  *    跨 1 欄的走迷你 Z（沿自己那欄直下到列界、沿列界 3px、接同一段 45°）。出站對稱。不連鎖：改成的 Z
  *    走同一條列界，另一端直進直出。
  *
- * 與基準不同的只有三處（`.claude/pi-plans/v8-phase4-plan.md` 0.3、0.4 #11、step 6）：
+ * 與基準不同的只有三處：
  * - 視窗外 merge 接到那條軌道線自己的欄。基準寫 `X(c.lane + 1)`（1054），只在示範資料上剛好相同；
  *   第二份實作 `mockup/tools/routes/route_cases.mjs` 就是接到軌道線的欄。
  * - SVG 寬與 `--gutter` 用 `routes.slotCount`。基準用「所有站的最大欄」（1095），但視窗外 merge 的軌道線
@@ -46,7 +46,7 @@ const HOLE_REACH = 6;
  * 橋的預算（基準沒有）：交叉數可以隨 merge 數平方成長——1000 列各 merge 3 個視窗外的舊 commit，每條都直下到底、
  * 被後面每一條沿列界的水平段穿過，就有 73 萬個洞（每個洞是 mask 裡的一個 `<path>`），每列 63 個時連算都會耗盡記憶體。
  * 搜尋量（非直段數 × 直段數）或洞數超過預算就整張不挖洞：線照畫，交叉處沒有橋。真 repo 量過最多的是 git/git 1000 列：
- * 搜尋量 148 萬、洞 18,331（kernel 80 萬 / 6,926、react 36 萬 / 690；`.claude/pi-plans/v8-phase4-plan.md` step 6）
+ * 搜尋量 148 萬、洞 18,331（kernel 80 萬 / 6,926、react 36 萬 / 690）
  */
 const BRIDGE_WORK = 20_000_000;
 const BRIDGE_CAP = 50_000;

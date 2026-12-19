@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { focusBack } from "@/lib/focusBack";
 
-// 站牌提示 × 之後的焦點（Phase 5 5a step 4）：看得見就給它、藏在分頁裡退回那個 tab、都不行就不動。
+// 站牌提示 × 之後的焦點（Phase 5 5a）：看得見就給它、藏在分頁裡退回那個 tab、都不行就不動。
 // jsdom 會讓藏起來的按鈕照樣拿到焦點，所以「退回 tab」與直接 focus() 分得出來
 describe("focusBack", () => {
   afterEach(() => {

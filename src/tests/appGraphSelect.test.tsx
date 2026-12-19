@@ -7,7 +7,7 @@ import { useNoticeStore } from "@/stores/noticeStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { useAuthStore } from "@/stores/authStore";
 
-// graph 的選取（Phase 4 計畫 §2.8）：開 repo 選 HEAD、commit 後選新的 HEAD，都跟被採用的那份 graph 一起寫入；
+// graph 的選取（Phase 4）：開 repo 選 HEAD、commit 後選新的 HEAD，都跟被採用的那份 graph 一起寫入；
 // 背景 refresh 不動選取。選取一律斷言 (repoId, full_oid)：fidelity 的假後端對任何 oid 都回 diff，
 // 只看畫面或日誌分不出選對了沒有
 const h = vi.hoisted(() => ({
@@ -109,7 +109,7 @@ function openRepoInStore() {
     loading: false,
     commitLoading: false,
     refreshing: false,
-    pushPull: { op: null, repoId: null, percent: null },
+    pushPull: { op: null, repoId: null, percent: null, opId: 0 },
     aheadBehind: null,
     aheadBehindRequestId: 0,
   });
@@ -187,7 +187,7 @@ describe("App: what the graph selects", () => {
     await waitFor(() => expect(useGraphStore.getState().repoId).toBe(OTHER));
     await waitFor(() => expect(container.querySelectorAll('[role="option"]')).toHaveLength(2));
     expect(selection()).toEqual([OTHER, null]);
-    // 限定在 graph 的列：右欄的 tab 也帶 aria-selected（5c step 3 起），選中的那顆永遠是 true
+    // 限定在 graph 的列：右欄的 tab 也帶 aria-selected（5c 起），選中的那顆永遠是 true
     expect(container.querySelector('[role="option"][aria-selected="true"]')).toBeNull();
   });
 

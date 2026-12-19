@@ -106,7 +106,7 @@ describe("App T9d watcher integration", () => {
       workingTreeStatus: { staged: [], unstaged: [], conflicted: [], unstaged_truncated: false },
       loading: false,
       commitLoading: false,
-      pushPull: { op: null, repoId: null, percent: null },
+      pushPull: { op: null, repoId: null, percent: null, opId: 0 },
       aheadBehind: {
         ahead: 0,
         behind: 0,
@@ -162,7 +162,7 @@ describe("App T9d watcher integration", () => {
     expect(mocked.getGraph).not.toHaveBeenCalled();
   });
 
-  // Phase 5 Q-B：watcher 的背景 refresh 讀不到分支清單 → 留著舊清單、不說讀不到
+  // Phase 5：watcher 的背景 refresh 讀不到分支清單 → 留著舊清單、不說讀不到
   it("test_externalChange_branchReadFails_keepsTheList", async () => {
     const list = [{ name: "main", is_current: true, is_remote: false, upstream: null }];
     useRepoStore.setState({ branches: list, branchesError: false });

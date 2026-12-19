@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { branchOpNotice } from "@/components/BranchList/branchOpNotice";
 
-// 分支操作失敗的文案 = 0b P5 規格 §3 的表（粗體結論 + 一句下一步）；表外的碼、或碼對不上操作，只寫結論
+// 分支操作失敗的文案 = 一張表（粗體結論 + 一句下一步）；表外的碼、或碼對不上操作，只寫結論
 describe("branchOpNotice", () => {
   it.each([
     ["checkout", "DIRTY_TREE", "Checkout failed.", "Commit or stash first."],
@@ -13,6 +13,10 @@ describe("branchOpNotice", () => {
     ["create", "BRANCH_NAME_CONFLICT_CASE", "Create failed.", "Name already taken."],
     ["create", "INVALID_BRANCH_NAME", "Create failed.", "Invalid name."],
     ["create", "UNBORN_HEAD", "Create failed.", "Commit something first."],
+    // 傳輸拿著 repo 的寫入鎖：三種操作都請人等它跑完
+    ["checkout", "REPO_BUSY", "Checkout failed.", "Wait for the push or pull."],
+    ["delete", "REPO_BUSY", "Delete failed.", "Wait for the push or pull."],
+    ["create", "REPO_BUSY", "Create failed.", "Wait for the push or pull."],
   ] as const)("test_branchOpNotice_%s_%s_matchesTheSpec", (op, code, title, detail) => {
     expect(branchOpNotice(op, { code, message: "x" })).toEqual({ title, detail });
   });

@@ -35,7 +35,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-// Changes 讀不到（Q-S）與 Retry 的焦點（Q-F，Phase 5 5c step 4）：Retry 之後焦點移到 Changes 那一格（#panel-changes），
+// Changes 讀不到與 Retry 的焦點（Phase 5 5c）：Retry 之後焦點移到 Changes 那一格（#panel-changes），
 // 讀取中與讀完都在那；再失敗且焦點還在 → 新的 Retry；讀取中使用者把焦點移走了就不動
 describe("Changes: a status that cannot be read, and the focus after Retry", () => {
   const renderPane = () => render(<PaneTabs changes={<StagingArea repoId={REPO} />} prs={<div />} />);

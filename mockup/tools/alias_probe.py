@@ -4,7 +4,7 @@
 用法：vite 跑在 1420（npx vite --port 1420 --strictPort）→ python3 mockup/tools/alias_probe.py
 fidelity 入口亮暗各開一次，量：
   1. 別名：每個舊 --color-* 的計算顏色 = 別名表指定的 v8 變數的計算顏色（data-line 主幹 / 緑青各一次）。
-     預期值照 .claude/pi-plans/v8-phase3-aliases.md 另抄一份（EXPECTED），不讀 index.css——index.css 抄錯
+     預期值照別名表另抄一份（EXPECTED），不讀 index.css——index.css 抄錯
      才抓得到；變數無效時 color 會繼承哨兵值 rgb(1, 2, 3)，所以指到不存在的變數也抓得到
   2. 對比：別名表「對比量測範圍」29 組，用 canvas 取實際繪出的 sRGB（半透明照 ground → sheet → 該面疊）算 WCAG
   3. overscroll：root 與所有捲動元素的 overscroll-behavior 計算值（root 必須 none）
@@ -30,13 +30,12 @@ L = lambda n: f"var(--{n})"  # noqa: E731
 EXPECTED = {
     "app-bg": L("ground"), "app-fg": L("ink"),
     "text-primary": L("ink"), "text-secondary": L("ink-2"),
-    "text-tertiary": L("ink-3"), "text-muted": L("ink-3"), "text-faint": L("ink-3"),
-    "surface-deep": L("code-bg"), "surface-1": L("sheet"), "surface-2": L("hover"), "surface-3": L("btn-hover-bg"),
-    "border": L("hairline"), "border-strong": L("control"),
-    "accent": L("line"), "accent-hover": L("line-ink"), "accent-fg": L("rd-fg"), "link": L("line-ink"), "accent-info": L("info"),
-    "danger-fg": L("danger"), "warning-fg": L("warning"), "success-fg": L("success"),
-    "danger-bg": L("danger-bg"), "warning-bg": L("warning-bg"), "success-bg": L("success-bg"),
-    "info-fg": L("info"), "info-bg": "color-mix(in oklab, var(--info) 15%, var(--sheet))",
+    "text-tertiary": L("ink-3"), "text-muted": L("ink-3"),
+    "surface-1": L("sheet"), "surface-2": L("hover"), "surface-3": L("btn-hover-bg"),
+    "border": L("hairline"),
+    "accent": L("line"), "accent-hover": L("line-ink"), "accent-fg": L("rd-fg"), "link": L("line-ink"),
+    "danger-fg": L("danger"), "warning-fg": L("warning"),
+    "danger-bg": L("danger-bg"),
     # syntax-* 9 個：Phase 5 5b 換成 v8 上色器時隨 highlight.css 刪
     # graph 的 9 個與 lane-1..5：Phase 4 換成 v8 路線圖時隨舊 graph 刪
 }

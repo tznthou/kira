@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""字母唯一範圍比較（草稿 §5 的表）：A 全視窗唯一 / B 只在區間重疊的線之間唯一 / C 混合（採用 = proto.py 的字母）。
+"""字母唯一範圍比較：A 全視窗唯一 / B 只在區間重疊的線之間唯一 / C 混合（採用 = proto.py 的字母）。
 三種都用 proto.py 排好的順序（有 ref 且有線的 identity ＋ HEAD 的 identity，依優先序、起點、認領順序）。"""
 import sys
 from collections import defaultdict

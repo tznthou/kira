@@ -26,7 +26,7 @@ export const REPO_PATH = `${HOME}/Documents/kira`;
 export const REPO_ID = "fixture-kira";
 
 /** 截圖時凍結的「現在」：PR 的 "2h ago" 等相對時間由它推算。14:31 = 基準自己的時鐘（新 commit 的時刻），
- *  `prs-rate` 的「Try again after 14:32」才在它之後（Phase 5 Q-R；原本 16:30，重置時刻變成已過） */
+ *  `prs-rate` 的「Try again after 14:32」才在它之後（Phase 5；原本 16:30，重置時刻變成已過） */
 export const NOW = Date.parse("2026-10-03T14:31:00+08:00");
 
 // mockup 的 tooltip 完整 oid 是「7 碼 id + 固定假尾碼」，照抄 tooltip 才會一樣
@@ -71,8 +71,8 @@ const LOG: Array<[string, string, string[], string]> = [
 
 // 分支：libgit2 的列舉是 loose ref（依名稱）接 packed ref，不是整體字母序；側欄與 graph 由前端自己排
 // （routeMap.byName，本機在前、遠端在後）。這裡照排好的順序寫，只是好讀
-// feat/t9d-watcher（0b P5 / Phase 5 5a）：舊分支，它與它的 upstream 的 tip 都早於這 23 筆——在側欄、不在圖上
-// （決策 C）。本機一筆沒推、origin 兩筆沒拉（↑1 ↓2），所以兩個 tip 是不同的 commit；都不在 LOG 裡
+// feat/t9d-watcher（Phase 5 5a）：舊分支，它與它的 upstream 的 tip 都早於這 23 筆——在側欄、不在圖上。
+// 本機一筆沒推、origin 兩筆沒拉（↑1 ↓2），所以兩個 tip 是不同的 commit；都不在 LOG 裡
 const BRANCHES: Array<[name: string, target: string, isRemote: boolean]> = [
   ["feat/t15g-graph-density", "c9e41f2", false],
   ["feat/t9d-watcher", "5a1c3e8", false],
@@ -111,7 +111,7 @@ function buildGraph(): GraphData {
     ],
   }));
   // mockup 只畫到 86023a3；它的兩個 parent 不在清單內：依真後端的語意這就是截斷（取滿上限、後面還有），
-  // 畫面上延伸到底的線在最後一列下方淡出，接頁尾（基準 0b P4 起的預設）
+  // 畫面上延伸到底的線在最後一列下方淡出，接頁尾（基準的預設）
   return {
     commits,
     branches,
@@ -234,7 +234,7 @@ export const prs: PullRequestInfo[] = [
 export type RawHunk = { o: number; n: number; ctx: string; lines: string[] };
 
 /** 依 mockup 的 fileHTML 規則算行號：context 兩邊都 +1、`+` 只動新側、`-` 只動舊側。`\` 開頭的是 git 的
- *  「\ No newline at end of file」，照 libgit2 實際送的樣子（Phase 5 Q-N，實測）：origin 看上一行（`-` → `>`、
+ *  「\ No newline at end of file」，照 libgit2 實際送的樣子（Phase 5，實測）：origin 看上一行（`-` → `>`、
  *  `+` → `<`、context → `=`），內容開頭帶一個換行，行號沿用上一行，不算進行數 */
 export function file(path: string, status: DiffFile["status"], hunks: RawHunk[]): DiffFile {
   return {
@@ -346,7 +346,7 @@ export const DIFFS: Record<string, DiffFile[]> = {
 /** mockup：沒有專屬 diff 的 commit 依列序輪流借用三組 diff（routes 換成它自己的三組，見 states.ts） */
 export const ROTATION = ["c9e41f2", "e81d6b0", "7b03d5e"];
 
-/** 每筆 PR 展開後的檔（github_get_pr_diff）：全部的檔（D11；基準的 pr.diff 指向同一份 diffs） */
+/** 每筆 PR 展開後的檔（github_get_pr_diff）：全部的檔（基準的 pr.diff 指向同一份 diffs） */
 export const PR_DIFFS: Record<number, DiffFile[]> = {
   39: DIFFS["7b03d5e"],
   38: DIFFS.e81d6b0,

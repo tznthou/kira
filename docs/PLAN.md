@@ -2,7 +2,7 @@
 
 > 實作路線圖。每個 Task 是可派發給 Claude Code 的最小工作單位。
 >
-> **編號**：開源之前的開發在私有 repo `kira-app` 進行。本文件寫成「kira-app PR #N」的是那邊的 PR，公開 repo 的 PR 從 #1 重新編號；那段時期的 commit hash，以及文件與程式註解裡的審查、決策、計畫代號（例如 Q-S、C3、G7、Codex #5、CL-3、M01、step 4）指的也是當時的私有紀錄，不在本 repo 裡，留著當索引。
+> **編號**：開源之前的開發在私有 repo `kira-app` 進行。本文件寫成「kira-app PR #N」的是那邊的 PR，公開 repo 的 PR 從 #1 重新編號；那段時期的 commit hash 指的也是當時的私有紀錄，不在本 repo 裡。文件與程式註解寫理由，不寫審查、決策、計畫代號，因為那些紀錄同樣不在本 repo 裡。
 
 ---
 
@@ -53,7 +53,7 @@ graph LR
 
 T3 和 T4 可平行開發（各自依賴 T2 但互不依賴）。
 
-**T10–T13 執行順序**（2026-05-18 多模型重審後重排）：
+**T10–T13 執行順序**（2026-05-18 重排）：
 T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
 理由：T13a 是 App 骨架（容器先有）；T10 高頻動作（每日 N 次）優先 Clone (低頻)；T11/T12 後端均未實作，各拆兩段；T12 PR Diff 需 patch parser + DiffFilesView 抽取（前置工作）。
 **T9d Watcher 維持 P1**（terminal developer 開外部 CLI commit/reset/pull 都會讓 Kira stale，T10 只解內部 checkout）。
@@ -356,7 +356,7 @@ T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
 
 **完成信號**：PRD 所有 P0 / P1 驗收標準全部達標 + 冒煙測試通過
 
-> **實作落差說明 + 結構重排**（2026-05-18 補）：T9a / T9b / T9c 完成 visual identity（dual theme + a11y）與 push/pull experience polish，但 T9 plan 中的 `RepoSidebar` / `BranchList` / `Clone UI` / `fs.rs (Recent Repos)` 未實作。經 Codex + Gemini 重審：T11 `git_clone` 後端與 T12 `github_get_prs/diff` 後端均未實作，T11/T12 各拆兩段；T12 PR Diff 需 patch parser 與 DiffFilesView 抽取（前置工作）；T10 dirty checkout 第一版只支援 Safe/Force/Cancel，stash flow 延後。執行順序：T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
+> **實作落差說明 + 結構重排**（2026-05-18 補）：T9a / T9b / T9c 完成 visual identity（dual theme + a11y）與 push/pull experience polish，但 T9 plan 中的 `RepoSidebar` / `BranchList` / `Clone UI` / `fs.rs (Recent Repos)` 未實作。重新核對：T11 `git_clone` 後端與 T12 `github_get_prs/diff` 後端均未實作，T11/T12 各拆兩段；T12 PR Diff 需 patch parser 與 DiffFilesView 抽取（前置工作）；T10 dirty checkout 第一版只支援 Safe/Force/Cancel，stash flow 延後。執行順序：T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
 
 ---
 
@@ -364,7 +364,7 @@ T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
 
 **目標**：先 ship App 骨架（容器）—— Recent Repos + Open / Clone 引導畫面 + 主畫面左側 sidebar。BranchList 與 Clone modal 位置先放 placeholder，待 T10 / T11 接入。
 
-**動機**：Gemini review 指出「先實作骨架，T10/T11 有現成容器可放 UI」。Codex 警告 placeholder Clone button 必須 clearly disabled，不可當主 CTA。
+**動機**：先實作骨架，T10/T11 有現成容器可放 UI。placeholder Clone button 必須 clearly disabled，不可當主 CTA。
 
 **影響範圍**：
 - Modify: `docs/SPEC.md`（補 fs IPC 規格：`recent_repos_get` / `recent_repos_add` / `recent_repos_remove`）
@@ -418,7 +418,7 @@ T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
 
 **目標**：實作 branch 列表 + 建立 + 切換 + 刪除 IPC + UI，補上 PRD P1 Branch 操作；同時補 conflict surface（`git_get_status` is_conflicted flag + UI 列表）。第一版 checkout 只支援 Safe / Force / Cancel，stash flow 延後。
 
-**動機**：兩家 review 共識「Branch 切換是每日高頻動作，目前 Kira 內部無法切 branch 會反覆跳回終端機」。同時 T9c #5 dev smoke #2 stale repoInfo bug root cause 之一。Conflict surface 是 MVP 命脈（pull merge conflict 場景沒救則使用者立即對 App 失去信任）。
+**動機**：Branch 切換是每日高頻動作，目前 Kira 內部無法切 branch 會反覆跳回終端機。同時也是 T9c 實機測試時 stale repoInfo bug 的 root cause 之一。Conflict surface 是 MVP 命脈（pull merge conflict 場景沒救則使用者立即對 App 失去信任）。
 
 **影響範圍**：
 - Modify: `docs/SPEC.md`（**已在 SPEC 補**：`git_list_branches` / `git_create_branch` / `git_checkout_branch` / `git_delete_branch` + `git_get_status` 補 `conflicted` 區塊）
@@ -471,7 +471,7 @@ T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
 - checkout / delete / create 前 `repo.state() == Clean` check（merge / rebase 進行中寫入會弄壞歷史）
 - branch 名 IPC 邊界驗格式（refname 規則 + 字元 cap，IPC 輸入邊界規則）
 - `rename_all = "snake_case"` 改全域 default 簡化
-- 第一版**不含** stash flow（兩家 review 共識 scope 會炸；stash 另開未來 task）
+- 第一版**不含** stash flow（scope 會炸；stash 另開未來 task）
 
 **完成信號**：所有 Rust + 前端測試通過 + list / create / checkout (safe + force) / delete 完整流程可在 UI 操作成功 + conflict files 在衝突情境正確列出 + `cargo clippy` 零警告 + dev smoke 過
 
@@ -479,7 +479,7 @@ T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
 
 ### Task 11a：`git_clone` 後端實作
 
-**目標**：實作 clone 三件套 IPC（`git_clone_start` / `git_clone_cancel` / `pick_clone_dest`）+ `clone:progress` / `clone:done` event 推送。Review verify 確認後端 0 行（`lib.rs` handler list 無 clone），從零實作。對齊動工前計畫審查提出的 17 處補強（5 Critical / 6 High / 6 Medium）。
+**目標**：實作 clone 三件套 IPC（`git_clone_start` / `git_clone_cancel` / `pick_clone_dest`）+ `clone:progress` / `clone:done` event 推送。後端 0 行（`lib.rs` handler list 無 clone），從零實作。含 17 處補強（5 Critical / 6 High / 6 Medium）。
 
 **影響範圍**（從原 4 file 擴成 6 file + 2 doc）：
 - Create: `src-tauri/src/git/clone.rs`（RepoBuilder + 全套 RemoteCallbacks/CheckoutBuilder + cancel observed flag + classify_git_error 補丁）
@@ -488,12 +488,12 @@ T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
 - Modify: `src-tauri/src/lib.rs`（`CloneRegistry` + `pending_clone_dest_lock` `.manage()` + 3 個 handler 註冊）
 - Modify: `src-tauri/src/git/remote.rs`（`github_token_cred_callback` `pub(super) → pub(crate)`；不動 callback 行為）
 - Modify: `src-tauri/src/error.rs`（新增 `INSUFFICIENT_DISK_SPACE` / `INVALID_CLONE_ID` / `CANCELLED` variants + classify_git_error 對齊）
-- Modify: `docs/SPEC.md`（S1-S6 落地：拆 IPC + events + limitation 段；已在 docs/t11a-pre-impl PR 完成）
+- Modify: `docs/SPEC.md`（拆 IPC + events + limitation 段；已在 docs/t11a-pre-impl PR 完成）
 - Modify: `docs/PLAN.md`（本段；已在 docs/t11a-pre-impl PR 完成）
 
 **依賴**：T10（避免合併衝突；T10 已 ship，本質上 T11a 可獨立進行）
 
-**驗收條件**（12 BDD，對齊動工前計畫審查提出的項目）：
+**驗收條件**（12 BDD）：
 - Given 合法 HTTPS URL + 已 `pick_clone_dest` 註冊的空 dest → When `git_clone_start` → Then 回 `{ clone_id }`，背景啟動 clone，event 順序 `clone:progress(Receiving) → clone:progress(Resolving) → clone:progress(CheckingOut) → clone:done Ok { path, repo_id }`
 - Given dest 已存在且含**非 platform-noise 檔** → When `git_clone_start` → Then 回 `DEST_EXISTS`（preflight 階段，不觸發 libgit2）
 - Given dest 只含 `.DS_Store` / `desktop.ini` / `.localized` / `Thumbs.db` → When `git_clone_start` → Then 視為 effectively empty，preflight rm noise files 後進 clone
@@ -524,7 +524,7 @@ T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
 - 錯誤：`test_git_clone_diskFull_returnsInsufficientDiskSpace`（mock OS error）
 - 錯誤：`test_git_clone_invalidCloneId_returnsInvalidCloneId`
 
-**Commit 邊界**（8 個，依 Codex 建議 incremental ship）：
+**Commit 邊界**（8 個，incremental ship）：
 1. `feat(t11a)`: error.rs 新增 3 variants（`INSUFFICIENT_DISK_SPACE` / `INVALID_CLONE_ID` / `CANCELLED`）+ classify_git_error 對齊（`Exists` / `Os ENOSPC` / `UnbornBranch` 分支）
 2. `feat(t11a)`: `CloneRegistry` + `pending_clone_dest_lock` + `CloneHandle` struct + `lib.rs .manage()` + 兩個 Tauri State 註冊
 3. `feat(t11a)`: URL/dest IPC bounds + `url::Url` userinfo reject + scheme allowlist + dest absolute check + `pick_clone_dest` Rust 端 dialog command
@@ -544,7 +544,7 @@ T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
 - **Async worker**：`git_clone_start` 加 `#[tauri::command(async)]`，內部 `tokio::task::spawn_blocking` 跑 `RepoBuilder::clone`（避免 main thread block 收不到 cancel IPC）
 - **Progress event throttle**：per-phase 100ms gate（`Arc<Mutex<Instant>>`），phase 切換時強制 emit 一筆無視 throttle（libgit2 對小 packfile 不觸發 callback，throttle 仍需 unit test 驗 phase 切換序列）
 - **Credential callback**：複用 `github_token_cred_callback`（remote.rs，pub crate up，**不改 callback 行為**，allowlist 仍 GitHub-only）
-- **Partial state 字樣移除**：BDD / SPEC / error message 全不主張「partial state」，改「libgit2 attempts cleanup; rare residual on AV / external file handle / Windows」（libgit2 clone 失敗的清理行為，推翻 v0 plan 契約）
+- **Partial state 字樣移除**：BDD / SPEC / error message 全不主張「partial state」，改「libgit2 attempts cleanup; rare residual on AV / external file handle / Windows」（libgit2 clone 失敗的清理行為，推翻原本計畫的契約）
 
 **完成信號**：
 - 10 unit test 全綠（cargo test，不打網路）
@@ -556,8 +556,8 @@ T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
   2. 私有 github.com OAuth clone（user 已登入）
   3. Cancel mid-clone（cancel button 觸發，progress 凍結，event `clone:done Err CANCELLED`）
   4. 已 `pick_clone_dest` 註冊的 dest reuse（5 min 內二次 clone 成功）
-- 品質流水線 4 階段（Codex / Simplify / Security / Final Verify）通過
-- 動工前計畫審查的 Critical / High 全部已 commit；Medium 已 documented 在 SPEC limitation 段
+- 品質流水線 4 階段（Code review / Simplify / Security / Final Verify）通過
+- 上述補強的 Critical / High 全部已 commit；Medium 已 documented 在 SPEC limitation 段
 
 ---
 
@@ -565,7 +565,7 @@ T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
 
 **目標**：接 T11a 的三件套後端（`git_clone_start` / `git_clone_cancel` / `pick_clone_dest`）+ `clone:progress` / `clone:done` event，加 Clone modal UI + 進度條（含 phase 文案）+ cancel button + 整合 T13a 的 disabled Clone button。
 
-> **動工前 SOP trail**：4 phase pre-impl review（多模型審查抓 9+ critical gap → plan v3 落地）。
+> **動工前**：計畫先補齊 9+ 個 critical gap 再動工。
 
 **影響範圍**（T11a 已含 `pick_clone_dest` Rust 端 command，T11b 純前端 4 檔）：
 - Create: `src/components/CloneRepo/CloneRepoModal.tsx`（純展示 + 表單 + a11y 三件套）
@@ -573,7 +573,7 @@ T13a → T10 → T11a → T11b → T13b → T12a → T12b → T12c。
 - Modify: `src/components/RepoSidebar/RepoSidebar.tsx`（landing mode line 43-50 Clone button 移除 disabled + tooltip + 加 onClick 觸發 modal；panel mode Clone button 留 T13b）
 - Modify: `src/lib/tauri.ts`（`pickCloneDest` / `cloneStart` / `cloneCancel` / `onCloneProgress` / `onCloneDone` 封裝 + INVALID_URL / INVALID_PATH / DEST_EXISTS / CLONE_IN_PROGRESS / INSUFFICIENT_DISK_SPACE error code → 文案 mapping）
 
-**依賴**：T11a（含 kira-app PR #16 commit `65ab8e5` 的 `KiraError::InvalidUrl` fix，由 T11b pre-impl 多模型審查抓出）
+**依賴**：T11a（含 kira-app PR #16 commit `65ab8e5` 的 `KiraError::InvalidUrl` fix，T11b 動工前發現並補上）
 
 **state 機（6 階段）**：
 ```
@@ -596,7 +596,7 @@ idle → starting → in-flight { clone_id, progress }
 - Given 點 Cancel → Then state 進 `cancelling`，call `git_clone_cancel(clone_id)`，遇 `INVALID_CLONE_ID` swallow（settled 已收到 done）；任何 terminal done（不只 CANCELLED）都 settle 顯示對應文案；modal 不關讓 user 看訊息
 - Given 在 `starting` state 按 ESC/X → Then set `closeRequestedRef`，等 start promise 結算後立即 cancel
 - Given 在 `in-flight` / `cancelling` state 按 ESC/X → Then trigger cancel + 顯示 cancelling state，等 done 才 unmount
-- Given multi-AI 視角 / SOP 抓出的 9+ critical gap → 已全數落進 `useCloneFlow` hook
+- Given 動工前列出的 9+ critical gap → 已全數落進 `useCloneFlow` hook
 
 **測試設計**（9+ unit test）：
 1. `test_cloneFlow_progressEventUpdatesBar`（各 phase 權重正確）
@@ -625,9 +625,9 @@ idle → starting → in-flight { clone_id, progress }
 **安全 / 紀律考量**：
 - dest picker 走 Rust 端 IPC，**不** import `@tauri-apps/plugin-dialog`（不把 dialog plugin 開給 webview）
 - Modal a11y 三件套: overlay 用 `<button>`、focus trap、restore focus；`pickDest` 期間 `isPickingDestRef` 暫停 ESC handler
-- 所有 mutable state 透過 `useRef` 不 `useState`（避 listener closure stale，Codex 與 Gemini 共識的 critical fix）
+- 所有 mutable state 透過 `useRef` 不 `useState`（避 listener closure stale，critical fix）
 - Frontend transport state ownership key = `clone_id`（長時間的非同步狀態帶 owner key），buffer pre-clone_id terminal event 避 early done race
-- Sync invoke reject 必走 try/catch 進 done-err，不靠 event 退場（Codex 與 Gemini 共識）
+- Sync invoke reject 必走 try/catch 進 done-err，不靠 event 退場
 - IPC error 統一 wrap 在 `tauri.ts`，component / hook 不見 raw error
 
 **Out of Scope**（v1 明寫不做）：
@@ -638,7 +638,7 @@ idle → starting → in-flight { clone_id, progress }
 - panel mode Clone button 留 T13b（v1 唯一入口是 landing mode）
 - 不做 dest 5min lifetime UI 倒數（過期 `INVALID_PATH` 後引導 re-pick）
 
-**完成信號**：所有 9+ test pass + 品質流水線全綠 + dev smoke 4 情境過（公開 github / 私有 OAuth / cancel mid-clone / dest reuse 5min 內） + 動工前計畫審查的 Critical / High 全部已 commit
+**完成信號**：所有 9+ test pass + 品質流水線全綠 + dev smoke 4 情境過（公開 github / 私有 OAuth / cancel mid-clone / dest reuse 5min 內） + 動工前列出的 Critical / High 全部已 commit
 
 ---
 
@@ -670,9 +670,9 @@ idle → starting → in-flight { clone_id, progress }
 
 ### Task 12a：GitHub IPC 後端 + Patch Parser + DiffFilesView 抽取
 
-**目標**：實作 `github_get_prs` / `github_get_pr_diff` 後端（review verify 確認 0 行）+ GitHub unified diff patch parser（轉成 `FileDiff` schema）+ 從現有 `DiffViewer` 抽出 presentational `DiffFilesView` 元件（解耦 commit oid，可同時供 commit diff / PR diff）。
+**目標**：實作 `github_get_prs` / `github_get_pr_diff` 後端（核對後確認 0 行）+ GitHub unified diff patch parser（轉成 `FileDiff` schema）+ 從現有 `DiffViewer` 抽出 presentational `DiffFilesView` 元件（解耦 commit oid，可同時供 commit diff / PR diff）。
 
-**動機**：兩家 review 抓 critical gap——後端未實作、GitHub API 回 unified diff 文字非結構化 hunks、`DiffViewer.tsx:69` 耦合 commit oid 不可直接複用。
+**動機**：critical gap——後端未實作、GitHub API 回 unified diff 文字非結構化 hunks、`DiffViewer.tsx:69` 耦合 commit oid 不可直接複用。
 
 **影響範圍**：
 - Modify: `docs/SPEC.md`（**已在 SPEC 補**：`github_get_prs` / `github_get_pr_diff` 改 `repo_id`-based + 加 `NOT_A_GITHUB_REPO` / `PATCH_PARSE_FAILED` / `RATE_LIMITED`）
@@ -1014,7 +1014,7 @@ Rhythm 定骨架 → Graph Craft 在骨架上做主角視覺 → State Design �
 - **調性定案**：紙感克制 + 頻率分層——高頻互動（hover）100-120ms、低頻狀態變化 200-300ms、曲線一律 `ease-out`、刻意不用 scale（密集列表會晃）、只動 `opacity` 與 `transform`（走 GPU compositing，不觸發 layout / paint）。慣例已寫入 `CLAUDE.md` 技術約束
 - **Framer Motion go/no-go 判定：no**。CSS `@keyframes` + `transition` 全覆蓋，未引入任何動畫依賴，因此 `package.json` 未改動、README 技術棧同步更正
 - **已完成（具體工作 1 + 2）**：`src/index.css` 新增 `@keyframes kira-fade-in`；`src/App.tsx` 兩個 tab panel 進場 200ms fade + 3px 上移（只做進場——`hidden` 是 `display:none`，`display` 不可動畫，且離場不傳遞資訊）；`src/components/StagingArea/FileItem.tsx` 與 `src/components/PRPanel/PRItem.tsx` 的 row hover 100ms
-- **與上方影響範圍表的落差**：`src/components/ui/Button.tsx` **實際未動**——它已有 `transition-colors`，只改 duration 屬純一致性追求，而它是全 app 共用 primitive、blast radius 最大，動工前的計畫審視已判定排除。表格漏列實際改動的 `FileItem.tsx` / `PRItem.tsx`
+- **與上方影響範圍表的落差**：`src/components/ui/Button.tsx` **實際未動**——它已有 `transition-colors`，只改 duration 屬純一致性追求，而它是全 app 共用 primitive、blast radius 最大，動工前已排除。表格漏列實際改動的 `FileItem.tsx` / `PRItem.tsx`
 - **驗收條件達標**：tab 切換流暢 ✅／hover 有視覺回饋 ✅／60fps（大 repo react 下切 tab 無掉幀）✅／雙 theme（ink + paper）✅
 - **未完成**：具體工作 3（graph load）方案調整為容器層一次性 fade、**不**逐節點 stagger（1000 節點 stagger 有 60fps 風險），尚未實作；具體工作 4（refresh pulse）降為 optional
 - **結案（2026-10-04）**：具體工作 3 放棄——v8 設計基準沒有 graph 容器淡入，「載入完成」改由 HEAD 車站的首繪漣漪表達（Task 16）；具體工作 4 一併不做
@@ -1054,7 +1054,7 @@ Rhythm 定骨架 → Graph Craft 在骨架上做主角視覺 → State Design �
 **Phase 2 產出**（純邏輯，畫面零變化；graph 仍用 `graphLayout.ts`，Phase 4 切換）：
 - 後端 `git_get_graph` 補欄位：`head`（與 commits 同一次快照；detached 時 `branch` 為 null）、`default_branch`（`<remote>/HEAD` 指向且仍存在的分支）、`BranchRef.upstream`（只回報 remote-tracking）、`BranchRef.name_on_remote`（依 fetch refspec 反推，tracking ref 的前綴不一定是 remote 名）
 - `src/lib/routeMap.ts` 的 `computeRoutes()`：分支歸屬（推論，依優先序認領）、欄位（半列佔用範圍、主幹固定第 0 欄）、字母（詞首優先；先全視窗唯一，用完後只和重疊的線不同）、顏色（名稱 hash 偏好色 + 鄰線讓位，HEAD 的線永遠拿偏好色）、邊的型別
-- B3（detached HEAD 時「你在這裡」消失）：資料面由 `head` 補上，畫面隨 Phase 4 生效
+- detached HEAD 時「你在這裡」消失：資料面由 `head` 補上，畫面隨 Phase 4 生效
 - 驗證：設計基準 23 列的 lane 全數一致；合成歷史共用一組不變式；規則變異 17 種全數被測試抓到；與另外獨立實作的規則原型在 4 個真實 repo（含 react 1000 筆）逐 commit 比對 0 不一致
 - 設計基準依演算法回填：HEAD 分支字母 G → T，三條線換色（fix/toolbar-jump、feat/t15f-motion、feat/t15c-state-design）
 

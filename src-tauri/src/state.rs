@@ -3,7 +3,7 @@ use crate::fs::watcher::RepoWatcher;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 const REPO_ID_LEN: usize = 21;
@@ -24,6 +24,20 @@ fn is_valid_repo_id(id: &str) -> bool {
 pub struct RepoEntry {
     pub canonical_root: PathBuf,
     pub write_lock: Mutex<()>,
+}
+
+impl RepoEntry {
+    /// sync 寫入 command 拿寫入鎖：拿不到就回 `RepoBusy`，不在主執行緒上等。
+    /// 前提：sync command 都在主執行緒依序跑、彼此不會同時拿鎖 → 拿不到只會發生在 push / pull 正拿著鎖時
+    /// （它們用會等的 `lock()`）。之後若有別的寫入 command 移出主執行緒，這個前提要重看。
+    /// poison 照 `lock().unwrap()` 的行為 panic
+    pub fn try_write(&self) -> Result<MutexGuard<'_, ()>> {
+        match self.write_lock.try_lock() {
+            Ok(guard) => Ok(guard),
+            Err(TryLockError::WouldBlock) => Err(KiraError::RepoBusy),
+            Err(TryLockError::Poisoned(poisoned)) => panic!("{poisoned}"),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -107,7 +121,7 @@ impl PendingCloneDestLock {
     ///
     /// Non-consuming by design — a single picker call must support retry after
     /// network fail / cancel without re-picking. The entry survives until
-    /// `PENDING_CLONE_DEST_TTL`. Review observation (M3): a successful
+    /// `PENDING_CLONE_DEST_TTL`. A successful
     /// clone leaves the entry intact for up to 5 minutes, so a second
     /// `git_clone_start` on the same dest within that window passes this
     /// check. Acceptable because downstream gates close the loop: the dest

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 0b P4 新狀態的示範資料：對 fidelity fixture 的 GraphData 打補丁，跑 computeRoutes，印出基準要用的
+// 0b 新狀態的示範資料：對 fidelity fixture 的 GraphData 打補丁，跑 computeRoutes，印出基準要用的
 // lane / 線 / 顏色 / 字母 / ref 歸屬 / 強調色。基準的手寫資料必須與這裡一致（不手排）。
 // 用法：node --experimental-strip-types --no-warnings mockup/tools/routes/state_routes.mjs [state…]
 // STATES 另給 route_cases.mjs 的 state:<名> 用（基準實際畫出的線與第二份走線實作互比）
@@ -10,7 +10,7 @@ import { graph as base } from "../../../src/dev/fidelity/fixture.ts";
 const TAIL = base.commits[0].full_oid.slice(7);
 const full = (id) => id + TAIL;
 const clone = (g) => JSON.parse(JSON.stringify(g));
-// 基準的預設視窗是截斷的（0b P4）；app 的 fixture 到 Phase 4 才改（fixture.ts:108），這裡先照基準
+// 基準的預設視窗是截斷的（0b）；app 的 fixture 到 Phase 4 才改（fixture.ts:108），這裡先照基準
 const fixture = () => ({ ...clone(base), truncated: true });
 const local = (name, target, upstream = `origin/${name}`) => ({ name, target: full(target), is_remote: false, upstream, name_on_remote: null });
 const remote = (name, target) => ({ name: `origin/${name}`, target: full(target), is_remote: true, upstream: null, name_on_remote: name });
@@ -51,19 +51,19 @@ export const STATES = {
     g.branches.push(local("release/0.1", "63421cf"), remote("release/0.1", "63421cf"));
     return withRefs(g);
   },
-  // 0b P5：lodger 下點 release/0.1（checkout 一個沒有自己線的分支）→ 決策 D：仍有自己的字母與偏好色，強調色跟著
+  // 0b：lodger 下點 release/0.1（checkout 一個沒有自己線的分支）→ 仍有自己的字母與偏好色，強調色跟著
   "lodger-checkout": () => {
     const g = STATES.lodger();
     g.head = { oid: full("63421cf"), branch: "release/0.1" };
     return withRefs(g);
   },
-  // 0b P5：視窗外的分支（tip 比載入的 23 筆都舊）：側欄有、圖上沒有 → line = null 且 target 不在 commits（寄宿是 target 在）
+  // 0b：視窗外的分支（tip 比載入的 23 筆都舊）：側欄有、圖上沒有 → line = null 且 target 不在 commits（寄宿是 target 在）
   beyond: () => {
     const g = fixture();
     g.branches.push(local("feat/t9d-watcher", "5a1c3e8"), remote("feat/t9d-watcher", "5a1c3e8"));
     return withRefs(g);
   },
-  // 0b P5：點視窗外的分支 → HEAD 在視窗外（同 head-beyond），字母與顏色照決策 D
+  // 0b：點視窗外的分支 → HEAD 在視窗外（同 head-beyond），字母與顏色同 lodger-checkout
   "beyond-checkout": () => {
     const g = STATES.beyond();
     g.head = { oid: full("5a1c3e8"), branch: "feat/t9d-watcher" };
@@ -98,7 +98,7 @@ export const STATES = {
     return withRefs(g);
   },
   empty: () => ({ commits: [], branches: [], tags: [], truncated: false, head: { oid: null, branch: "main" }, default_branch: null }),
-  // 走線組合 A 的示範（v8-0b-graph-states.md §2.3.2）：跨 3 欄 Z、受限 Z、反向 merge 走空隙、交叉（橋）、
+  // 走線組合 A 的示範：跨 3 欄 Z、受限 Z、反向 merge 走空隙、交叉（橋）、
   // 列界匯流（a6f38d1：2 欄的 gutter 併進 legend 的列界改走 Z；d83b2f6：1 欄的 search 走迷你 Z 併進 compass 的列界）
   routes: () => {
     const mk = (id, message, parents, ts) => ({
@@ -152,7 +152,7 @@ function show(name) {
   const inWindow = new Set(g.commits.map((c) => c.full_oid));
   for (const r of map.refs) {
     const l = r.line ? lineById.get(r.line) : null;
-    // 沒有自己線的分支（決策 C）：寄宿（tip 在視窗內）或視窗外
+    // 沒有自己線的分支：寄宿（tip 在視窗內）或視窗外
     const own = !l && r.identity ? ` ${inWindow.has(r.target) ? "lodger" : "beyond"}` : "";
     console.log(`  ref ${r.kind.padEnd(6)} ${r.name.padEnd(48)} identity=${r.identity ?? "-"} line=${r.line ?? "null"}${l ? ` (${l.color} ${l.letter ?? "-"})` : ""}${own}`);
   }

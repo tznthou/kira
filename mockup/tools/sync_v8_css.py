@@ -2,7 +2,7 @@
 """基準 → app 的三個逐字副本（檔頭記基準 commit，禁止手改）：
   <style>                       → src/styles/v8.css（index.css 放進 components 層）
   <svg width="0" height="0"> 圖示 sprite → src/styles/v8-sprite.svg（App root 以 ?raw + innerHTML 注入一次）
-  highlight 區塊（diff 的上色器，Phase 5 Q-H）→ src/lib/v8-highlight.js（後面接一行 export；型別在手寫的
+  highlight 區塊（diff 的上色器，Phase 5）→ src/lib/v8-highlight.js（後面接一行 export；型別在手寫的
                                   v8-highlight.d.ts，語料在 src/tests/fixtures/highlight-corpus.js）
 
 用法：python3 sync_v8_css.py            產生。基準有未 commit 的改動時拒絕（檔頭要記得出確切的 commit）

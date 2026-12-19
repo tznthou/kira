@@ -138,7 +138,7 @@ export function RepoSidebar({
 }
 
 /** 側欄近期清單的一筆（基準 `.repo-item`）：名稱、`~` 縮寫的路徑、最後開啟的日期（本地時間 y/m/d 不補零）。
- *  完整路徑放 title。首頁那份（RecentRepoItem）照舊，P6 再換 */
+ *  完整路徑放 title。首頁那份（RecentRepoItem）照舊，Phase 6 再換 */
 function SideRepoItem({
   path,
   lastOpened,

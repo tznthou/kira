@@ -3,7 +3,16 @@ import { flushSync } from "react-dom";
 import { useRepoStore } from "@/stores/repoStore";
 import { useNoticeStore } from "@/stores/noticeStore";
 import { useUserBusy } from "@/hooks/useShellBusy";
-import { stageFile, unstageFile, stageAll, unstageAll, commit, commitNotice } from "@/lib/tauri";
+import {
+  stageFile,
+  unstageFile,
+  stageAll,
+  unstageAll,
+  commit,
+  commitNotice,
+  isRepoBusy,
+  REPO_BUSY_DETAIL,
+} from "@/lib/tauri";
 import type { ConflictType, ConflictedFile, FileStatus, FileStatusType } from "@/lib/tauri";
 import { isMacOS } from "@/lib/platform";
 import { Strip, plural } from "@/components/DiffViewer/Strips";
@@ -15,7 +24,7 @@ interface StagingAreaProps {
 
 type StageOp = "stage" | "unstage" | "stage-all" | "unstage-all";
 
-/** 按了才失敗 → 站牌提示（0b P5 規格 §3）：只有結論 */
+/** 按了才失敗 → 站牌提示：只有結論（repo 忙碌另加說明，見 isRepoBusy） */
 const STAGE_FAILED: Record<StageOp, string> = {
   stage: "Stage failed.",
   unstage: "Unstage failed.",
@@ -59,9 +68,9 @@ function FileName({ path }: { path: string }) {
 }
 
 /**
- * Changes 分頁（Phase 5 5c step 5–7，照基準 renderStaging）：衝突區段 / Staged / Unstaged 兩個 `.files` 清單 +
- * commit 表單。status 還沒讀到畫骨架（C1）；讀不到（Q-S）清單藏起來、`.pane-empty` 一行錯誤 + Retry；
- * 按了才失敗的（stage / unstage / 全部 / commit）進站牌提示、× 後焦點回那顆按鈕（0b P5 §3）。
+ * Changes 分頁（Phase 5 5c，照基準 renderStaging）：衝突區段 / Staged / Unstaged 兩個 `.files` 清單 +
+ * commit 表單。status 還沒讀到畫骨架；讀不到時清單藏起來、`.pane-empty` 一行錯誤 + Retry；
+ * 按了才失敗的（stage / unstage / 全部 / commit）進站牌提示、× 後焦點回那顆按鈕。
  * 開 repo 時的第一次讀在 App 的 applyOpenResult（跟 graph 並行）；這裡只在使用者操作之後重讀
  */
 export function StagingArea({ repoId, onCommitSuccess }: StagingAreaProps) {
@@ -105,7 +114,7 @@ export function StagingArea({ repoId, onCommitSuccess }: StagingAreaProps) {
     setNote(null);
   }, [repoId]);
 
-  // Retry 之後（Q-F）：焦點移到 Changes 那一格（tabpanel），讀取中與讀完都在那；再失敗、焦點還在 → 新的 Retry；
+  // Retry 之後：焦點移到 Changes 那一格（tabpanel），讀取中與讀完都在那；再失敗、焦點還在 → 新的 Retry；
   // 讀取中使用者把焦點移走了就不動
   const [retried, setRetried] = useState(0);
   const pane = () => scrollRef.current?.closest<HTMLElement>("[role=tabpanel]") ?? null;
@@ -128,7 +137,7 @@ export function StagingArea({ repoId, onCommitSuccess }: StagingAreaProps) {
       (b) => b.dataset.path === path && b.dataset.op === op,
     ) ?? null;
 
-  // 按了才失敗：開始時清掉站牌上的提示（0b P5 §3.1），失敗進站牌、× 後焦點回那顆按鈕；換了 repo 就都不做
+  // 按了才失敗：開始時清掉站牌上的提示，失敗進站牌、× 後焦點回那顆按鈕；換了 repo 就都不做
   const runStageOp = async (op: StageOp, call: () => Promise<unknown>, from: () => HTMLElement | null) => {
     const myRepo = repoId;
     const bulk = op === "stage-all" || op === "unstage-all";
@@ -143,6 +152,7 @@ export function StagingArea({ repoId, onCommitSuccess }: StagingAreaProps) {
       if (useRepoStore.getState().repoId !== myRepo) return;
       useNoticeStore.getState().show({
         title: STAGE_FAILED[op],
+        detail: isRepoBusy(err) ? REPO_BUSY_DETAIL : "",
         from: () => (useRepoStore.getState().repoId === myRepo ? from() : null),
       });
     } finally {
@@ -182,9 +192,9 @@ export function StagingArea({ repoId, onCommitSuccess }: StagingAreaProps) {
         return;
       }
       // commit 存進去了。草稿只清送出的那份：等待期間新打的字留著（textarea 在 commit 進行中照基準不停用）。換了 repo
-      // 也照清——textarea 是兩個 repo 共用的，已經提交的訊息留著，在新 repo 按 ⌘↩ 就拿它去提交（第二輪 CL-3）。
+      // 也照清——textarea 是兩個 repo 共用的，已經提交的訊息留著，在新 repo 按 ⌘↩ 就拿它去提交。
       // flushSync：這裡不在事件裡，React 給這個更新 DefaultLane（下一個 task 才畫），而下面 finally 解除忙碌走 zustand 的
-      // SyncLane（microtask 內就畫）——不先畫掉草稿，中間那幀 Commit 可按、textarea 還是已提交的訊息（第三輪 CL3-1）
+      // SyncLane（microtask 內就畫）——不先畫掉草稿，中間那幀 Commit 可按、textarea 還是已提交的訊息
       flushSync(() => setMessage((m) => (m === sent ? "" : m)));
       // 換了 repo 才回來：新 repo 的畫面（note、清單、選取）不該被另一個 repo 的 commit 改寫
       if (useRepoStore.getState().repoId !== myRepo) return;

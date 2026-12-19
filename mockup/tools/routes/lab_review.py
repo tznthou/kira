@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""走線實驗室的審查材料：每一類一張對照表（列 = 實例、欄 = 候選規則），加 Safari 索引頁。
+"""走線實驗室的檢視材料：每一類一張對照表（列 = 實例、欄 = 候選規則），加 Safari 索引頁。
 
 用法：python3 mockup/tools/routes/lab_review.py [--theme light|dark] [--out DIR]
 先跑 lab_data.mjs（產生 mockup/fidelity-out/route-lab/ 的 lab.html + 資料）。預設輸出 ~/Documents/kira-v8-compare/route-lab/<日期-時間>-<theme>/
-（亮暗一次一個，各自一個資料夾；已存在就拒絕：審查圖不覆蓋）。
+（亮暗一次一個，各自一個資料夾；已存在就拒絕：檢視圖不覆蓋）。
 每格 = 實驗室跳到該實例後的截圖，以實例框（lab 回報的 __lab.box()）加邊距裁切，@2x 不縮。
 """
 import argparse

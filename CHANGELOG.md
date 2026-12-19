@@ -6,6 +6,43 @@
 
 開源之前的開發在私有 repo `kira-app` 進行：條目裡的「kira-app PR #N」與 commit hash 指的是那邊，公開 repo 的 PR 從 #1 重新編號。
 
+## [2026-12-16] — 被立刻結束切斷的 pull 不動追蹤 ref，藏起視窗之後再關照樣藏，換過 repo 的傳輸失敗與 REPO_BUSY 的原因都寫上站牌
+
+### 技術細節（不進 README，留 CHANGELOG 記錄）
+
+這段沒有 README 的變更：README 只寫到「傳輸期間視窗照常回應」，下面幾條都不影響那句。
+
+- pull 更新追蹤 ref 與 `FETCH_HEAD`、照 `remote.<name>.prune`（沒設看 `fetch.prune`）prune，都移進寫本機的那一段：立刻結束不會切在它們中間，pull 在下載之後被擋下（回 `CANCELLED`）時，追蹤 ref、`FETCH_HEAD`、工作目錄都不動。以前 pull 用 libgit2 的 fetch 一次做完下載與更新追蹤 ref，更新的那幾毫秒在網路段裡，立刻結束切在那一刻會留下 `.lock`，之後的 pull 一直失敗；現在拆成下載、斷線、進寫本機段、更新追蹤 ref、prune。還在網路段、切到時可能留下 lock 的有兩處，SPEC「結束與關視窗」有寫，都要手動刪：push 更新本機追蹤 ref 的那一刻（libgit2 的 push 沒有拆開的介面），留下的 `refs/remotes/<remote>/<branch>.lock` 讓之後的 pull 一直失敗；pull 下載完寫 shallow 清單的那一刻，留下的 `.git/shallow.lock` 讓之後每次有新東西的 pull 第一次失敗、再按一次才成功
+- 視窗藏起來等寫完的期間再收到關閉（連點、⌘W 連按、藏起來之前就排著的事件），照樣藏、不放行。以前這一下會放行，程式在結束流程裡等寫完，視窗凍在畫面上，正是藏視窗要避免的
+- push 或 pull 進行中換到別的 repo，那次之後才失敗時，照樣把失敗句放上站牌，焦點不還給這時開著的 repo 的按鈕；成功不出聲。失敗句不說是哪個 repo：帶名字的句子在最窄的站牌放不下。以前換過 repo 的那次，結果整個不顯示。換回原來的 repo、又按了同一種操作的話，舊的那次算被取代，它的失敗不顯示：同一個 repo 的傳輸排同一把寫入鎖，新的一定比較晚結束。站牌只有一格，晚到的失敗句會蓋掉目前 repo 較新的失敗句
+- stage、commit、分支操作碰上同一個 repo 的 push / pull 回 `REPO_BUSY` 時，失敗句多一句說明「Wait for the push or pull.」（例：「Stage failed. Wait for the push or pull.」），建立分支的失敗照樣寫在對話框裡。以前只寫「Stage failed.」，看不出等傳輸跑完就能做；2026-10-26 那條的「照各操作既有的失敗提示」從這裡起不再是這樣
+- 還沒移植成 v8 的三個元件（共用按鈕與首頁近期清單的顏色變化、Clone 的進度條），transition 明寫 `ease-out`：沒寫曲線時用的是 Tailwind 的預設值，跟 `ease-in-out` 相同，不符動態規範
+
+## [2026-12-10] — 現況改成發版前、更新 v8 移植進度；傳輸正在寫本機時再關一次改成藏起視窗等寫完，在外面換了分支時停用 Pull / Push
+
+### 調整
+
+- 「現況」的開發階段從「Pre-MVP，後端 git core 已就位，前端 UI 進行中」改成「發版前」：表列的功能都做完、可以用了，只是還沒發第一版，原本的寫法已經不符。剩下的寫明是 v8 設計移植的最後一段（對話框、Clone、首頁）與發版前的整體驗證
+- 模組表「v8 設計移植」那一列：側欄、右欄、diff 已經移植完，從「接著做」移到「完成」；接著做的補上 Clone 與首頁
+
+### 技術細節（不進 README，留 CHANGELOG 記錄）
+
+- 等待提示亮著時再關一次，那一刻要是有傳輸正在寫本機（pull 的 checkout 與移動分支、push 寫 upstream 設定），這次關閉改成擋下、先把視窗藏起來，等最後一個寫入結束程式才結束；沒有東西在寫時照舊直接結束。以前這次關閉會放行，程式在結束流程裡等寫完，視窗要到那之後才收掉，於是凍在畫面上沒有反應、直到寫完（可能好幾秒），容易讓人強制結束、留下寫到一半的 checkout。⌘Q 與從 Dock 結束擋不下來，照舊在結束前等寫完，這段期間視窗沒有反應
+- 站牌上的分支跟 Push 要用的分支對不上時，Pull 與 Push 都停用，title 寫「Branch changed outside Kira — Refresh to update」。有 push 或 pull 在跑時（不管哪個 repo），背景 refresh 會略過，只有 watcher 的事件照樣重讀 repo 資訊，這時在終端機 git switch，工具列的 Push 知道新分支，站牌（分支名讀自 graph）還寫舊的：以前站牌寫 main、Push 照樣能按，按下去推的卻是 feature，也不設 upstream，領先與落後的計數也還是 main 的。使用者自己按的 Refresh 不受傳輸影響、會重讀 graph，最後一個傳輸結束時補的那次 refresh 也會，兩邊對上、按鈕就恢復。只在站牌有畫出 HEAD 時才比，graph 還沒載入或讀不到 HEAD 時不比
+
+## [2026-10-26] — push / pull 移出主執行緒，關視窗等傳輸跑完
+
+### 調整
+
+- 設計抉擇「git2-rs 而非 shell out git CLI」那句改寫：push / pull 也改成 async command 了，原本的「還是同步 command，改成 async 排在後續工作」已經不對。順便寫出傳輸中關視窗會怎樣（先擋下、跑完自己關；再關一次立刻結束，只切網路）：以前 push 佔著主執行緒，關視窗本來就只能排在它後面；現在視窗照常回應，關的時候 Kira 怎麼處理要寫出來
+
+### 技術細節（不進 README，留 CHANGELOG 記錄）
+
+- 同一個 repo 的 stage、commit、分支操作碰上 push / pull 正拿著寫入鎖時不等，回 `REPO_BUSY`，照各操作既有的失敗提示：這些是同步 command、跑在主執行緒，等鎖就是整個視窗卡到傳輸結束
+- ⌘Q 擋不下來，就在結束前等傳輸跑完。關視窗擋得下來：站牌換成黃色的等待提示（「Closing after the push.」），傳輸都成功才自動關；有一個失敗就取消、換成失敗句，不讓人以為推上去了。立刻結束只切網路段，pull 正在 checkout 的話寫完才結束，不會留下寫一半的工作目錄。500ms 內連點兩下關閉算一下
+- push / pull 回 `AUTH_FAILED`（會登出）只剩一種情況：拿交出去的那把 token 問 GitHub 的 `/user`，回 401。以前撤銷的 token 被說成「Network error.」、一直留在 keychain；遠端回 401 卻沒給能用的認證方式時反而登出——這種現在回新碼 `ACCESS_DENIED`（「Push failed.」），不登出
+- push / pull 結束不管成功失敗，都重讀 status 與分支：pull 的 checkout 寫到一半失敗時 index 與 ref 都沒動，watcher 沒有事件可報
+
 ## [2026-10-09b] — diff 移出主執行緒，送到畫面的量有上限
 
 ### 調整
@@ -33,7 +70,7 @@
 
 ### 技術細節（不進 README，留 CHANGELOG 記錄）
 
-- 4b 的品質流水線（串聯式：Codex 審查 → 簡化 → 安全審查 → 最終驗證）加了三道上限：站牌的訊息最多 4 行（最小視窗的 graph 區只有 388px，4 行時任何一列的上方或下方都放得下）、進 DOM 的訊息最多 1000 個 UTF-16 單位（舊 graph 截在 50 字，v8 交給 CSS 之後，惡意 repo 的超長訊息會整段進 DOM）、橋的預算（搜尋量 2,000 萬 / 洞 5 萬，拿 git/git 1000 列的 18,331 個洞校準，實測捲動每格都在 50ms 內）
+- 4b 的品質流水線（串聯式：程式碼檢查 → 簡化 → 安全檢查 → 最終驗證）加了三道上限：站牌的訊息最多 4 行（最小視窗的 graph 區只有 388px，4 行時任何一列的上方或下方都放得下）、進 DOM 的訊息最多 1000 個 UTF-16 單位（舊 graph 截在 50 字，v8 交給 CSS 之後，惡意 repo 的超長訊息會整段進 DOM）、橋的預算（搜尋量 2,000 萬 / 洞 5 萬，拿 git/git 1000 列的 18,331 個洞校準，實測捲動每格都在 50ms 內）
 - 不在主執行緒跑的只有 GitHub 的網路指令、clone，以及開 repo / 選 clone 目的地的兩個對話框；本機的 git 指令（graph、diff、push / pull 等）都還是同步 command
 - 驗證：與設計基準逐像素比對，224/224 格 0 差異
 
@@ -48,7 +85,7 @@
 
 - v8 Task 16 Phase 4（4a：kira-app PR #42；4b）：走線照設計基準的 0 / 45 / 90° 規則（組合 A 加列界匯流，交叉處在下層直段挖洞成橋）、每站的 ref 依字元預算收合、金箔「你在這裡」與漣漪；graph 區與設計基準逐像素比對 0 差異
 
-## [2026-07-30] — T15f Motion P0，技術棧與動畫敘述校正
+## [2026-07-30] — T15f Motion，技術棧與動畫敘述校正
 
 ### 調整
 
@@ -58,8 +95,8 @@
 
 ### 技術細節（不進 README，留 CHANGELOG 記錄）
 
-- T15f P0（kira-app PR #36）：`@keyframes kira-fade-in`（專案第一個 keyframes）+ tab panel 200ms 進場 fade + 3px 上移 + FileItem/PRItem hover 100ms。調性定案「紙感克制 + 頻率分層」——高頻互動 100-120ms、低頻狀態變化 200-300ms、只動 `opacity` 與 `transform`（走 GPU compositing）、刻意不用 scale
-- 三路平行品質 review 抓到一條靜默錯誤：裸寫 `transition-colors` 會 fallback 到 `--default-transition-timing-function`，而 Tailwind 把該值設成與 `--ease-in-out` 完全相同的曲線——三處 hover 實際跑的是 ease-in-out，違反「曲線一律 ease-out」的定案。已補顯式 `ease-out`，並把這個陷阱寫進 `CLAUDE.md` 技術約束避免再犯
+- T15f（kira-app PR #36）：`@keyframes kira-fade-in`（專案第一個 keyframes）+ tab panel 200ms 進場 fade + 3px 上移 + FileItem/PRItem hover 100ms。調性定案「紙感克制 + 頻率分層」——高頻互動 100-120ms、低頻狀態變化 200-300ms、只動 `opacity` 與 `transform`（走 GPU compositing）、刻意不用 scale
+- 品質檢查抓到一條靜默錯誤：裸寫 `transition-colors` 會 fallback 到 `--default-transition-timing-function`，而 Tailwind 把該值設成與 `--ease-in-out` 完全相同的曲線——三處 hover 實際跑的是 ease-in-out，違反「曲線一律 ease-out」的定案。已補顯式 `ease-out`，並把這個陷阱寫進 `CLAUDE.md` 技術約束避免再犯
 - 本輪一併補記 2026-05-21 漏掉的「隨想」章節（見下方該條目）
 
 ## [2026-06-08b] — T15 視覺打磨（a–d），Graph 重繪 + 雙 theme 校準
@@ -72,7 +109,7 @@
 ### 技術細節（不進 README，留 CHANGELOG 記錄）
 
 - T15a Rhythm Pass（kira-app PR #29）：Button 元件 + badge semantic tokens + row height 統一
-- T15b Graph Craft（kira-app PR #31，審查修正 5 項）：bullseye node shape + pill ref labels + bezier 40% + diff overflow scroll + flex min-w-0 layout fix + memo comparator stale render fix + BranchRef is_remote
+- T15b Graph Craft（kira-app PR #31，修正 5 項）：bullseye node shape + pill ref labels + bezier 40% + diff overflow scroll + flex min-w-0 layout fix + memo comparator stale render fix + BranchRef is_remote
 - T15c State Design core（kira-app PR #30）：Skeleton/EmptyState/ErrorBanner + cn() utility
 - T15d Theme Parity（kira-app PR #32）：8 graph-specific CSS tokens，paper theme 深底淺字 badge 策略，merge subject textMuted→textTertiary
 

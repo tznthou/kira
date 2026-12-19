@@ -4,7 +4,7 @@ import type { DiffFile } from "@/lib/tauri";
 /** 「3 files」：千分位 + 單複數（基準 plural） */
 export const plural = (n: number, word: string) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
 
-/** 區裡的警告條（基準 strip）：不能關，粗體結論 + 一句說明（0b P5 §2）。diff 區、PR 展開、Changes 區段共用 */
+/** 區裡的警告條（基準 strip）：不能關，粗體結論 + 一句說明。diff 區、PR 展開、Changes 區段共用 */
 export function Strip({ title, detail }: { title: string; detail: ReactNode }) {
   return (
     <div className="strip">
@@ -19,8 +19,8 @@ export function Strip({ title, detail }: { title: string; detail: ReactNode }) {
 }
 
 /**
- * 檔案清單上面的條（基準 limitStrips）：後端只送前 500 個檔（E3；PR 走不到——GitHub 的 diff 超過 300 檔就回
- * 406）與被顯示上限收合的檔（E4，只數 File / Total，每個檔自己的格也會說）。whole：這些檔屬於什麼
+ * 檔案清單上面的條（基準 limitStrips）：後端只送前 500 個檔（PR 走不到——GitHub 的 diff 超過 300 檔就回
+ * 406）與被顯示上限收合的檔（只數 File / Total，每個檔自己的格也會說）。whole：這些檔屬於什麼
  */
 export function LimitStrips({ files, cut, whole }: { files: DiffFile[]; cut: boolean; whole: "commit" | "pull request" }) {
   const kept = files.filter((f) => f.omitted !== null);

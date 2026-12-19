@@ -5,12 +5,15 @@ use crate::git::clone::{clone_repo, ClonePhase};
 use crate::git::clone_registry::{CloneHandle, CloneRegistry};
 use crate::git::diff::{self, DiffResult, WorkingTreeStatus};
 use crate::git::graph::{self, GraphData};
-use crate::git::remote;
+use crate::git::remote::{self, Credentials};
 use crate::git::stage::{self, CommitResult, StageResult};
+use crate::github::auth::{self, Keychain, TokenStore};
 use crate::state::{ActiveWatcher, DiffGate, PendingCloneDestLock, RepoEntry, RepoRegistry};
+use crate::transport_gate::{CloneGuard, Op, Outcome, TransportGate};
 use git2::{BranchType, Repository, RepositoryState};
 use serde::Serialize;
 use std::cell::Cell;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -222,35 +225,35 @@ fn get_status_inner(registry: &RepoRegistry, repo_id: &str) -> Result<WorkingTre
 
 fn stage_file_inner(registry: &RepoRegistry, repo_id: &str, path: &str) -> Result<StageResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     stage::stage_file(&repo, path)?;
     Ok(StageResult { success: true })
 }
 
 fn unstage_file_inner(registry: &RepoRegistry, repo_id: &str, path: &str) -> Result<StageResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     stage::unstage_file(&repo, path)?;
     Ok(StageResult { success: true })
 }
 
 fn stage_all_inner(registry: &RepoRegistry, repo_id: &str) -> Result<StageResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     stage::stage_all(&repo)?;
     Ok(StageResult { success: true })
 }
 
 fn unstage_all_inner(registry: &RepoRegistry, repo_id: &str) -> Result<StageResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     stage::unstage_all(&repo)?;
     Ok(StageResult { success: true })
 }
 
 fn commit_inner(registry: &RepoRegistry, repo_id: &str, message: &str) -> Result<CommitResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     if !stage::check_identity_configured(&repo) {
         return Err(KiraError::GitIdentityMissing);
     }
@@ -281,7 +284,11 @@ struct GitProgressEvent {
 }
 
 /// 100ms throttle 100% 必發；前端用 stable channel `git-progress` + payload.repo_id filter
-fn make_throttled_emitter(app: AppHandle, repo_id: String, op: &'static str) -> impl FnMut(u32) {
+fn make_throttled_emitter(
+    app: AppHandle,
+    repo_id: String,
+    op: &'static str,
+) -> impl FnMut(u32) + Send + 'static {
     let last = Cell::new(Instant::now() - Duration::from_millis(PROGRESS_THROTTLE_MS * 2));
     move |percent| {
         let now = Instant::now();
@@ -301,22 +308,55 @@ fn make_throttled_emitter(app: AppHandle, repo_id: String, op: &'static str) -> 
     }
 }
 
-fn push_inner(
-    app: &AppHandle,
+/// push / pull 共用：登記（async 層、spawn_blocking 之前，IPC 收下到背景工作開始之間按 ⌘Q 也算得到）→
+/// blocking 執行緒建認證、開 repo、等 write_lock、proceed、work → 回到 async 層 settle → 照最後的結果放掉守衛。
+/// 守衛撐到 settle 結束：那段時間畫面還是 Pushing…，先放掉的話按關閉會直接結束、失敗永遠不顯示。
+/// 認證在等鎖之前建：排隊時重新登入，這次照樣用開始時那把（work 交給 libgit2、settle 拿來判斷錯誤碼）。
+/// 核心不拿 AppHandle：測試換 gate、registry、認證、work 與 settle
+async fn run_transfer_core<T, C, W, S, Fut>(
+    gate: &Arc<TransportGate>,
     registry: &RepoRegistry,
     repo_id: &str,
-    remote_name: &str,
-    branch: &str,
-    set_upstream: bool,
-) -> Result<PushResult> {
-    let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
-    let emitter = make_throttled_emitter(app.clone(), repo_id.to_string(), "push");
-    let outcome = remote::push(&repo, remote_name, branch, set_upstream, emitter)?;
-    Ok(PushResult {
-        success: true,
-        upstream_set: outcome.upstream_set,
+    op: Op,
+    credentials: C,
+    work: W,
+    settle: S,
+) -> Result<T>
+where
+    T: Send + 'static,
+    C: FnOnce() -> Credentials + Send + 'static,
+    W: FnOnce(&Repository, &Arc<TransportGate>, &Credentials) -> Result<T> + Send + 'static,
+    S: FnOnce(Result<T>, Credentials) -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let mut guard = gate.register(op)?;
+    let entry = registry.resolve(repo_id)?;
+    let handle = Arc::clone(gate);
+    let (result, credentials) = tauri::async_runtime::spawn_blocking(move || {
+        let credentials = credentials();
+        let run = || -> Result<T> {
+            let repo = open_repo(&entry.canonical_root).map_err(|_| KiraError::RepoNotOpen)?;
+            // 在 blocking 執行緒上排隊，不佔主執行緒；sync 寫入 command 不等這把鎖（try_write，拿不到回 REPO_BUSY）
+            let _write = entry.write_lock.lock().unwrap();
+            handle.proceed()?;
+            work(&repo, &handle, &credentials)
+        };
+        (run(), credentials)
     })
+    .await
+    .unwrap_or_else(|e| {
+        // release 是 panic = "abort"，走不到這裡；dev / 測試裡的 panic 記下來，守衛照常放掉、算失敗
+        eprintln!("[kira] {} task failed: {e}", op.name());
+        let failed = Err(KiraError::Git(git2::Error::from_str(
+            "transfer task failed",
+        )));
+        (failed, Credentials::none())
+    });
+    let result = settle(result, credentials).await;
+    if result.is_ok() {
+        guard.succeed();
+    }
+    result
 }
 
 fn ahead_behind_inner(registry: &RepoRegistry, repo_id: &str) -> Result<remote::AheadBehindInfo> {
@@ -361,7 +401,7 @@ fn create_branch_inner(
     base_oid: Option<&str>,
 ) -> Result<CreateBranchResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     // mutating cmd state guard: refuse to
     // write refs while merge/rebase/cherry-pick is in flight.
     if repo.state() != RepositoryState::Clean {
@@ -380,7 +420,7 @@ fn delete_branch_inner(
     force: bool,
 ) -> Result<DeleteBranchResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     if repo.state() != RepositoryState::Clean {
         return Err(KiraError::RepositoryNotClean);
     }
@@ -395,7 +435,7 @@ fn checkout_branch_inner(
     force: bool,
 ) -> Result<CheckoutBranchResult> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
+    let _guard = entry.try_write()?;
     if repo.state() != RepositoryState::Clean {
         return Err(KiraError::RepositoryNotClean);
     }
@@ -406,20 +446,6 @@ fn checkout_branch_inner(
 fn get_repo_info_inner(registry: &RepoRegistry, repo_id: &str) -> Result<RepoInfo> {
     let (entry, repo) = resolve_and_open(registry, repo_id)?;
     build_repo_info(&repo, entry.canonical_root.to_string_lossy().into_owned())
-}
-
-fn pull_inner(
-    app: &AppHandle,
-    registry: &RepoRegistry,
-    repo_id: &str,
-    remote_name: &str,
-    branch: &str,
-) -> Result<PullResult> {
-    let (entry, repo) = resolve_and_open(registry, repo_id)?;
-    let _guard = entry.write_lock.lock().unwrap();
-    let emitter = make_throttled_emitter(app.clone(), repo_id.to_string(), "pull");
-    let commits_added = remote::pull(&repo, remote_name, branch, emitter)?;
-    Ok(PullResult { commits_added })
 }
 
 /// 唯一的 repo 開啟入口：picker 在 Rust 端，webview 拿不到任意 path 接受面。
@@ -537,27 +563,131 @@ pub fn git_commit(
     commit_inner(&state, &repo_id, &message)
 }
 
-#[tauri::command(rename_all = "snake_case")]
-pub fn git_push(
+/// async：網路等待不再佔主執行緒（視窗拖得動、其他 IPC 收得到）。`rename_all` 不能掉：前端送 repo_id /
+/// set_upstream，掉了的話 build、cargo test、vitest 都抓不到，只有真實 IPC 抓得到
+#[tauri::command(rename_all = "snake_case", async)]
+pub async fn git_push(
     app: AppHandle,
-    state: tauri::State<RepoRegistry>,
+    gate: tauri::State<'_, Arc<TransportGate>>,
+    registry: tauri::State<'_, RepoRegistry>,
     repo_id: String,
     remote: String,
     branch: String,
     set_upstream: bool,
 ) -> Result<PushResult> {
-    push_inner(&app, &state, &repo_id, &remote, &branch, set_upstream)
+    let emitter = make_throttled_emitter(app, repo_id.clone(), "push");
+    run_transfer_core(
+        &gate,
+        &registry,
+        &repo_id,
+        Op::Push,
+        || Credentials::github(Arc::new(Keychain)),
+        push_work(remote, branch, set_upstream, emitter),
+        |done, credentials| settle_auth(&Keychain, auth::GITHUB_API_BASE, done, credentials),
+    )
+    .await
 }
 
-#[tauri::command(rename_all = "snake_case")]
-pub fn git_pull(
+/// push 的 work（git_push 與測試共用：測試換認證與 settle）
+fn push_work(
+    remote: String,
+    branch: String,
+    set_upstream: bool,
+    on_progress: impl FnMut(u32) + Send + 'static,
+) -> impl FnOnce(&Repository, &Arc<TransportGate>, &Credentials) -> Result<PushResult> + Send + 'static
+{
+    move |repo, gate, credentials| {
+        let outcome = remote::push(
+            repo,
+            &remote,
+            &branch,
+            set_upstream,
+            on_progress,
+            || gate.enter_local(),
+            credentials,
+        )?;
+        Ok(PushResult {
+            success: true,
+            upstream_set: outcome.upstream_set,
+        })
+    }
+}
+
+/// pull 的 work（同 push_work）
+fn pull_work(
+    remote: String,
+    branch: String,
+    on_progress: impl FnMut(u32) + Send + 'static,
+) -> impl FnOnce(&Repository, &Arc<TransportGate>, &Credentials) -> Result<PullResult> + Send + 'static
+{
+    move |repo, gate, credentials| {
+        let commits_added = remote::pull(
+            repo,
+            &remote,
+            &branch,
+            on_progress,
+            || gate.enter_local(),
+            credentials,
+        )?;
+        Ok(PullResult { commits_added })
+    }
+}
+
+/// push / pull 結束後的錯誤碼：開始時讀的 token 交出去過沒有、以什麼結束。`store` 與 `api_base` 照
+/// `auth_status`：command 傳 keychain 與 api.github.com，測試傳 ScriptedStore 與 mockito。
+/// - 交出過 token、以 NETWORK_ERROR 或 AUTH_FAILED 結束（GitHub 一直不收那把，libgit2 重送到上限回的是
+///   NETWORK_ERROR）：拿那把問 /user。401 → 它確定不能用了，忘掉（存著的還是它才刪）、回 AUTH_FAILED，前端照
+///   PR 路徑登出；2xx 或問不到（離線、rate limit）→ token 不動，AUTH_FAILED 改成 ACCESS_DENIED、NETWORK_ERROR 照舊
+/// - 沒交出過 token 的 AUTH_FAILED（401 沒給支援的認證方式）→ ACCESS_DENIED：不是 token 的錯，不能登出
+/// - 其他原樣
+///
+/// 撤銷的 token 因此登出得掉（以前一直是「Network error.」、token 留著）；沒推送權限也不再被登出
+async fn settle_auth<T>(
+    store: &dyn TokenStore,
+    api_base: &str,
+    done: Result<T>,
+    credentials: Credentials,
+) -> Result<T> {
+    match (credentials.handed_over(), done) {
+        (Some(token), Err(failed @ (KiraError::AuthFailed | KiraError::NetworkError))) => {
+            let asked = match auth::settle_http_client() {
+                Ok(client) => auth::fetch_username_at(&client, api_base, token).await,
+                Err(e) => Err(e),
+            };
+            if matches!(asked, Err(KiraError::AuthFailed)) {
+                let _ = auth::forget_rejected(store, token);
+                Err(KiraError::AuthFailed)
+            } else if matches!(failed, KiraError::AuthFailed) {
+                Err(KiraError::AccessDenied)
+            } else {
+                Err(failed)
+            }
+        }
+        (None, Err(KiraError::AuthFailed)) => Err(KiraError::AccessDenied),
+        (_, done) => done,
+    }
+}
+
+#[tauri::command(rename_all = "snake_case", async)]
+pub async fn git_pull(
     app: AppHandle,
-    state: tauri::State<RepoRegistry>,
+    gate: tauri::State<'_, Arc<TransportGate>>,
+    registry: tauri::State<'_, RepoRegistry>,
     repo_id: String,
     remote: String,
     branch: String,
 ) -> Result<PullResult> {
-    pull_inner(&app, &state, &repo_id, &remote, &branch)
+    let emitter = make_throttled_emitter(app, repo_id.clone(), "pull");
+    run_transfer_core(
+        &gate,
+        &registry,
+        &repo_id,
+        Op::Pull,
+        || Credentials::github(Arc::new(Keychain)),
+        pull_work(remote, branch, emitter),
+        |done, credentials| settle_auth(&Keychain, auth::GITHUB_API_BASE, done, credentials),
+    )
+    .await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -675,7 +805,7 @@ struct CloneDoneErr {
 /// - scheme == "https" (HTTPS only; SSH/git/file IPC-rejected)
 /// - userinfo (username / password) empty (prevent token landing in
 ///   `dest/.git/config` `[remote "origin"].url`)
-/// - no query / fragment (Codex review finding: `https://github.com/foo/bar?
+/// - no query / fragment (`https://github.com/foo/bar?
 ///   access_token=ghp_xxx` and `https://github.com/foo/bar#token=...` both
 ///   pass the userinfo guard, then libgit2 persists the full URL into
 ///   `.git/config`; reject both to keep the no-URL-credentials contract)
@@ -708,7 +838,7 @@ fn validate_clone_url(url: &str) -> Result<String> {
 ///
 /// Returns the canonical PathBuf so the engine receives a stable identity.
 ///
-/// Review finding H1: removed prior `canonicalize().unwrap_or(raw)` fallback —
+/// Removed prior `canonicalize().unwrap_or(raw)` fallback —
 /// `register_picked_dest` always returns `InvalidPath` when canonicalize
 /// fails (clone_dest.rs:35), so the lock never contains a non-canonical
 /// raw path; the fallback was misleading dead code that could never match.
@@ -826,7 +956,7 @@ fn clone_done_err_from(err: &KiraError) -> CloneDoneErr {
 }
 
 /// RAII guard ensuring `CloneRegistry::remove` + `release_dest` run even if
-/// `run_clone_background` panics mid-clone (review finding M2: prior code had
+/// `run_clone_background` panics mid-clone (prior code had
 /// the settle calls at the function tail, so a panic — Mutex poison from a
 /// downstream `.unwrap()`, etc. — left the dest permanently reserved in
 /// `active_dests` and the frontend stuck in an in-progress state with no
@@ -849,9 +979,26 @@ impl Drop for CloneSettleGuard {
     }
 }
 
+/// clone 的結束結果 → 閘的結果：要求過取消就算使用者取消，不管最後的錯誤碼。DNS / TLS 階段還沒有 callback，
+/// 這時按取消，結果是 NETWORK_ERROR——只看 CANCELLED 的話會被當成失敗、無聲取消自動關（對話框也已經自己關了）
+fn clone_outcome(done: &CloneDoneResult, handle: &CloneHandle) -> Outcome {
+    match done {
+        CloneDoneResult::Ok(_) => Outcome::Succeeded,
+        CloneDoneResult::Err(err)
+            if err.code == "CANCELLED"
+                || handle
+                    .cancel_requested
+                    .load(std::sync::atomic::Ordering::Relaxed) =>
+        {
+            Outcome::Cancelled
+        }
+        CloneDoneResult::Err(_) => Outcome::Failed,
+    }
+}
+
 /// Run the clone on a worker thread and emit `clone:done` when settled.
 /// `CloneSettleGuard` (RAII) handles handle removal + dest release on both
-/// the success and panic paths.
+/// the success and panic paths. `gate_guard` 在函式結尾 drop（panic 時照樣 drop、算失敗）
 fn run_clone_background(
     app: AppHandle,
     clone_id: String,
@@ -859,6 +1006,7 @@ fn run_clone_background(
     dest_path: PathBuf,
     handle: Arc<CloneHandle>,
     watcher_gen: u64,
+    mut gate_guard: CloneGuard,
 ) {
     let _settle = CloneSettleGuard {
         app: app.clone(),
@@ -888,6 +1036,8 @@ fn run_clone_background(
         },
         Err(e) => CloneDoneResult::Err(clone_done_err_from(&e)),
     };
+    // clone_repo 回來之後、守衛 drop 之前記下結果：失敗會取消等待中的自動關，使用者取消的不會
+    gate_guard.set_outcome(clone_outcome(&done, &handle));
 
     let _ = app.emit(
         CLONE_DONE_EVENT,
@@ -912,7 +1062,7 @@ fn open_cloned_repo(app: &AppHandle, dest_path: &Path) -> Result<RepoOpenResult>
 
 /// `#[tauri::command(async)]`: spawn_blocking pattern. Async fn body validates
 /// inputs synchronously **including the platform-noise-aware empty check and
-/// the per-dest in-flight reservation** (Codex review findings), then
+/// the per-dest in-flight reservation**, then
 /// detaches the clone task via `tauri::async_runtime::spawn_blocking` so the
 /// IPC returns `clone_id` immediately. The background task emits
 /// `clone:progress` while running and `clone:done` when settled.
@@ -932,18 +1082,52 @@ pub async fn git_clone_start(
     app: AppHandle,
     clone_registry: tauri::State<'_, CloneRegistry>,
     pending_lock: tauri::State<'_, PendingCloneDestLock>,
+    gate: tauri::State<'_, Arc<TransportGate>>,
     url: String,
     dest: String,
 ) -> Result<CloneStartResult> {
     let canonical_url = validate_clone_url(&url)?;
     let dest_path = validate_clone_dest(&dest, &pending_lock)?;
+    let clone_id = clone_start_inner(
+        &gate,
+        &clone_registry,
+        dest_path,
+        |clone_id, dest_path, handle, gate_guard| {
+            let watcher_gen = app.state::<ActiveWatcher>().bump_generation();
+            tauri::async_runtime::spawn_blocking(move || {
+                run_clone_background(
+                    app,
+                    clone_id,
+                    canonical_url,
+                    dest_path,
+                    handle,
+                    watcher_gen,
+                    gate_guard,
+                );
+            });
+        },
+    )?;
+    Ok(CloneStartResult { clone_id })
+}
 
+/// `git_clone_start` 驗證之後的那段（不經 AppHandle，測得到接線）。clone 准入在動到目的地之前：程式已決定結束
+/// 就不開始、目的地照原樣；准入之後提早 return 時守衛在這裡 drop、計數照減（否則自動關到重開前都失效）
+fn clone_start_inner<F>(
+    gate: &Arc<TransportGate>,
+    clone_registry: &CloneRegistry,
+    dest_path: PathBuf,
+    spawn: F,
+) -> Result<String>
+where
+    F: FnOnce(String, PathBuf, Arc<CloneHandle>, CloneGuard),
+{
     // Synchronous preflight: platform-noise-aware emptiness. clone_repo also
     // runs this check (defense-in-depth) but failing here returns DestExists
     // directly to the IPC caller rather than racing the clone:done emit.
     if !crate::git::clone::dest_is_effectively_empty(&dest_path)? {
         return Err(KiraError::DestExists);
     }
+    let gate_guard = gate.admit_clone()?;
     crate::git::clone::rm_platform_noise(&dest_path);
 
     // Reserve dest atomically. Concurrent git_clone_start on the same dest
@@ -956,21 +1140,8 @@ pub async fn git_clone_start(
 
     let handle = Arc::new(CloneHandle::new());
     let clone_id = clone_registry.register(Arc::clone(&handle));
-
-    let watcher_gen = app.state::<ActiveWatcher>().bump_generation();
-    let task_clone_id = clone_id.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        run_clone_background(
-            app,
-            task_clone_id,
-            canonical_url,
-            dest_path,
-            handle,
-            watcher_gen,
-        );
-    });
-
-    Ok(CloneStartResult { clone_id })
+    spawn(clone_id.clone(), dest_path, handle, gate_guard);
+    Ok(clone_id)
 }
 
 /// Set `cancel_requested` on the handle. Idempotent: returning `cancelled:false`
@@ -1330,7 +1501,7 @@ mod tests {
 
     /// Critical security regression test：path 不在 stored recent JSON 命中
     /// 必須 reject，否則 webview 可注入任意 path 取得 repo_id 做 stage/commit。
-    /// Codex 審查抓到的盲點。
+    /// 這是先前沒擋到的盲點。
     #[test]
     fn test_open_recent_repo_rejects_selector_not_in_stored_list() {
         let storage = TempDir::new().unwrap();
@@ -1559,6 +1730,80 @@ mod tests {
         assert!(matches!(result, Err(KiraError::RepositoryNotClean)));
     }
 
+    #[test]
+    fn test_sync_write_commands_return_repo_busy_instead_of_waiting_for_the_lock() {
+        // push / pull 在背景執行緒拿著寫入鎖時，跑在主執行緒的 sync 寫入 command 要立刻回 REPO_BUSY，
+        // 不能在主執行緒上等鎖（視窗會卡到傳輸結束）。另一個執行緒拿著鎖，逐一呼叫 8 個寫入的 *_inner
+        use std::sync::mpsc;
+        use std::thread;
+
+        let registry = Arc::new(RepoRegistry::new());
+        let dir = init_test_repo();
+        let repo_id = open_and_register(&registry, &dir);
+        fs::write(dir.path().join("a.txt"), "x\n").unwrap();
+        stage_file_inner(&registry, &repo_id, "a.txt").unwrap();
+        commit_inner(&registry, &repo_id, "init").unwrap();
+        create_branch_inner(&registry, &repo_id, "feature", None).unwrap();
+
+        // 拿到鎖才通知，先後不靠 sleep 安排（同 state.rs 的鎖測試）；release_tx 被 drop（測試結束或中途失敗）才放
+        let entry = registry.resolve(&repo_id).unwrap();
+        let (held_tx, held_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let holder = thread::spawn(move || {
+            let _guard = entry.write_lock.lock().unwrap();
+            held_tx.send(()).unwrap();
+            let _ = release_rx.recv();
+        });
+        held_rx.recv().unwrap();
+
+        type Op = fn(&RepoRegistry, &str) -> Result<()>;
+        let cases: [(&str, Op); 8] = [
+            ("stage_file", |r, id| {
+                stage_file_inner(r, id, "a.txt").map(|_| ())
+            }),
+            ("unstage_file", |r, id| {
+                unstage_file_inner(r, id, "a.txt").map(|_| ())
+            }),
+            ("stage_all", |r, id| stage_all_inner(r, id).map(|_| ())),
+            ("unstage_all", |r, id| unstage_all_inner(r, id).map(|_| ())),
+            ("commit", |r, id| commit_inner(r, id, "second").map(|_| ())),
+            ("create_branch", |r, id| {
+                create_branch_inner(r, id, "feature-2", None).map(|_| ())
+            }),
+            ("delete_branch", |r, id| {
+                delete_branch_inner(r, id, "feature", false).map(|_| ())
+            }),
+            ("checkout_branch", |r, id| {
+                checkout_branch_inner(r, id, "feature", false).map(|_| ())
+            }),
+        ];
+        let mut waited = Vec::new();
+        let mut wrong = Vec::new();
+        for (name, op) in cases {
+            let (tx, rx) = mpsc::channel();
+            let (registry, repo_id) = (Arc::clone(&registry), repo_id.clone());
+            thread::spawn(move || {
+                let _ = tx.send(op(&registry, &repo_id));
+            });
+            // 上限只用來判定「等住了」：回 REPO_BUSY 是立刻的事，等鎖的寫法要等到鎖放掉才回來
+            match rx.recv_timeout(Duration::from_secs(5)) {
+                Ok(Err(e)) if e.code() == "REPO_BUSY" => {}
+                Ok(other) => wrong.push(format!("{name}: {:?}", other.map_err(|e| e.code()))),
+                Err(_) => waited.push(name),
+            }
+        }
+        drop(release_tx);
+        holder.join().unwrap();
+        assert!(
+            waited.is_empty(),
+            "waited for the write lock instead of returning REPO_BUSY: {waited:?}"
+        );
+        assert!(
+            wrong.is_empty(),
+            "returned something other than REPO_BUSY: {wrong:?}"
+        );
+    }
+
     // ===== T11a IPC layer unit tests (commit 8) =====
 
     #[test]
@@ -1604,7 +1849,7 @@ mod tests {
 
     #[test]
     fn test_validate_clone_url_with_query_or_fragment_returns_invalid_url() {
-        // Codex review finding: userinfo guard alone doesn't catch
+        // The userinfo guard alone doesn't catch
         // `?access_token=` or `#token=` — libgit2 persists full URL into
         // .git/config so both must be rejected.
         for url in [
@@ -1740,7 +1985,7 @@ mod tests {
 
     #[test]
     fn test_clone_done_err_clone_in_progress_has_hint() {
-        // Codex review finding: CloneInProgress is a recovery-actionable error so
+        // CloneInProgress is a recovery-actionable error so
         // the hint must guide the user (wait or cancel existing clone).
         let done = clone_done_err_from(&KiraError::CloneInProgress);
         assert_eq!(done.code, "CLONE_IN_PROGRESS");
@@ -1750,5 +1995,652 @@ mod tests {
             hint.contains("cancel") || hint.contains("finish") || hint.contains("Wait"),
             "hint should mention wait/cancel/finish: got {hint}"
         );
+    }
+
+    // ===== push / pull 的共用 helper：登記、排隊等鎖、proceed、settle =====
+
+    #[tokio::test]
+    async fn test_transfer_queued_behind_the_lock_is_cancelled_once_the_app_stops() {
+        use crate::transport_gate::testkit;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let registry = Arc::new(RepoRegistry::new());
+        let dir = init_test_repo();
+        let repo_id = open_and_register(&registry, &dir);
+        let (gate, _log) = testkit::gate();
+
+        // 另一個傳輸拿著 write_lock：這次排在它後面
+        let entry = registry.resolve(&repo_id).unwrap();
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            let _held = entry.write_lock.lock().unwrap();
+            held_tx.send(()).unwrap();
+            let _ = release_rx.recv();
+        });
+        held_rx.recv().unwrap();
+
+        let worked = Arc::new(AtomicBool::new(false));
+        let task = {
+            let (gate, registry, repo_id) =
+                (Arc::clone(&gate), Arc::clone(&registry), repo_id.clone());
+            let worked = Arc::clone(&worked);
+            tokio::spawn(async move {
+                let work = move |_: &Repository, _: &Arc<TransportGate>, _: &Credentials| {
+                    worked.store(true, Ordering::SeqCst);
+                    Ok(())
+                };
+                run_transfer_core(
+                    &gate,
+                    &registry,
+                    &repo_id,
+                    Op::Push,
+                    Credentials::none,
+                    work,
+                    |done, _| std::future::ready(done),
+                )
+                .await
+            })
+        };
+        while gate.peek().running == 0 {
+            tokio::task::yield_now().await;
+        }
+        // ⌘Q：程式決定結束，等在跑的那次
+        let exit = {
+            let gate = Arc::clone(&gate);
+            std::thread::spawn(move || gate.on_exit())
+        };
+        while !gate.peek().stopping {
+            tokio::task::yield_now().await;
+        }
+        drop(release_tx);
+        holder.join().unwrap();
+
+        let result = task.await.unwrap();
+        assert!(matches!(result, Err(KiraError::Cancelled)), "{result:?}");
+        assert!(
+            !worked.load(Ordering::SeqCst),
+            "the push ran after the app decided to stop"
+        );
+        exit.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_transfer_that_panics_is_a_failure_and_still_gives_its_count_back() {
+        use crate::transport_gate::testkit::{self, calls};
+        use crate::transport_gate::CloseDecision;
+
+        let registry = Arc::new(RepoRegistry::new());
+        let dir = init_test_repo();
+        let repo_id = open_and_register(&registry, &dir);
+        let (gate, log) = testkit::gate();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let task = {
+            let (gate, registry, repo_id) =
+                (Arc::clone(&gate), Arc::clone(&registry), repo_id.clone());
+            tokio::spawn(async move {
+                let work =
+                    move |_: &Repository, _: &Arc<TransportGate>, _: &Credentials| -> Result<()> {
+                        go_rx.recv().unwrap();
+                        panic!("push blew up");
+                    };
+                run_transfer_core(
+                    &gate,
+                    &registry,
+                    &repo_id,
+                    Op::Push,
+                    Credentials::none,
+                    work,
+                    |done, _| std::future::ready(done),
+                )
+                .await
+            })
+        };
+        while gate.peek().running == 0 {
+            tokio::task::yield_now().await;
+        }
+        // 等待中的關閉：失敗會取消它
+        assert_eq!(
+            gate.on_close_requested(Instant::now()),
+            CloseDecision::Block
+        );
+        go_tx.send(()).unwrap();
+
+        let result = task.await.unwrap();
+        assert_eq!(result.unwrap_err().code(), "GIT_ERROR");
+        assert_eq!(gate.peek().running, 0, "the guard was not dropped");
+        assert!(
+            calls(&log).contains(&"cancelled:push".to_string()),
+            "a panic must count as a failure: {:?}",
+            calls(&log)
+        );
+    }
+
+    #[tokio::test]
+    async fn test_transfer_guard_lasts_until_settle_ends() {
+        use crate::transport_gate::testkit::{self, calls};
+        use crate::transport_gate::CloseDecision;
+
+        let registry = Arc::new(RepoRegistry::new());
+        let dir = init_test_repo();
+        let repo_id = open_and_register(&registry, &dir);
+        let (gate, log) = testkit::gate();
+        let (started_tx, mut started_rx) = tauri::async_runtime::channel::<()>(1);
+        let (release_tx, mut release_rx) = tauri::async_runtime::channel::<()>(1);
+        let task = {
+            let (gate, registry, repo_id) =
+                (Arc::clone(&gate), Arc::clone(&registry), repo_id.clone());
+            tokio::spawn(async move {
+                let work = |_: &Repository, _: &Arc<TransportGate>, _: &Credentials| Ok(());
+                let settle = move |done: Result<()>, _: Credentials| async move {
+                    assert!(done.is_ok());
+                    started_tx.send(()).await.unwrap();
+                    release_rx.recv().await;
+                    Err(KiraError::NetworkError)
+                };
+                run_transfer_core(
+                    &gate,
+                    &registry,
+                    &repo_id,
+                    Op::Push,
+                    Credentials::none,
+                    work,
+                    settle,
+                )
+                .await
+            })
+        };
+        started_rx.recv().await.unwrap();
+        // blocking 那段已經結束、settle 還卡著（例：問 /user）：畫面還是 Pushing…，這時按關閉要擋下
+        assert_eq!(
+            gate.on_close_requested(Instant::now()),
+            CloseDecision::Block
+        );
+        release_tx.send(()).await.unwrap();
+
+        assert!(matches!(task.await.unwrap(), Err(KiraError::NetworkError)));
+        assert!(
+            calls(&log).contains(&"cancelled:push".to_string()),
+            "the failure settled after the press must still call the close off: {:?}",
+            calls(&log)
+        );
+    }
+
+    // ===== clone 的准入與結束結果 =====
+
+    #[test]
+    fn test_clone_start_on_a_reserved_dest_gives_the_admission_back() {
+        use crate::transport_gate::testkit;
+        let (gate, _log) = testkit::gate();
+        let registry = CloneRegistry::new();
+        let dest = tempfile::tempdir().unwrap();
+        assert!(registry.try_reserve_dest(dest.path().to_path_buf()));
+        let mut spawned = false;
+        let result =
+            clone_start_inner(&gate, &registry, dest.path().to_path_buf(), |_, _, _, _| {
+                spawned = true
+            });
+        assert!(
+            matches!(result, Err(KiraError::CloneInProgress)),
+            "{result:?}"
+        );
+        assert!(!spawned);
+        assert_eq!(
+            gate.peek().clones,
+            0,
+            "the admission must be given back on the early return"
+        );
+    }
+
+    #[test]
+    fn test_clone_start_after_the_app_decided_to_stop_leaves_the_dest_alone() {
+        use crate::transport_gate::{testkit, CloseDecision};
+        let (gate, _log) = testkit::gate();
+        assert_eq!(
+            gate.on_close_requested(Instant::now()),
+            CloseDecision::Allow
+        );
+        let registry = CloneRegistry::new();
+        let dest = tempfile::tempdir().unwrap();
+        fs::write(dest.path().join(".DS_Store"), b"").unwrap();
+        let mut spawned = false;
+        let result =
+            clone_start_inner(&gate, &registry, dest.path().to_path_buf(), |_, _, _, _| {
+                spawned = true
+            });
+        assert!(matches!(result, Err(KiraError::Cancelled)), "{result:?}");
+        assert!(!spawned);
+        // 准入在動到目的地之前：平台雜檔還在，目的地也沒被佔住
+        assert!(
+            dest.path().join(".DS_Store").exists(),
+            "the dest was cleaned before the admission"
+        );
+        assert!(
+            registry.try_reserve_dest(dest.path().to_path_buf()),
+            "the dest was reserved before the admission"
+        );
+    }
+
+    #[test]
+    fn test_clone_start_hands_an_admitted_clone_to_its_task() {
+        use crate::transport_gate::testkit;
+        let (gate, _log) = testkit::gate();
+        let registry = CloneRegistry::new();
+        let dest = tempfile::tempdir().unwrap();
+        let mut seen = None;
+        let result = clone_start_inner(
+            &gate,
+            &registry,
+            dest.path().to_path_buf(),
+            |_, _, _, guard| {
+                seen = Some(gate.peek().clones);
+                drop(guard);
+            },
+        );
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(
+            seen,
+            Some(1),
+            "the clone must be admitted before its task starts"
+        );
+        assert_eq!(gate.peek().clones, 0);
+    }
+
+    #[test]
+    fn test_clone_outcome_counts_a_requested_cancel_as_a_cancel_whatever_the_error() {
+        use std::sync::atomic::Ordering;
+        let ok = CloneDoneResult::Ok(CloneDoneOk {
+            path: "/tmp/hello-world".to_string(),
+            repo_id: "r".to_string(),
+        });
+        let err = |e: KiraError| CloneDoneResult::Err(clone_done_err_from(&e));
+        let idle = CloneHandle::new();
+        let requested = CloneHandle::new();
+        requested.cancel_requested.store(true, Ordering::Relaxed);
+
+        assert_eq!(clone_outcome(&ok, &idle), Outcome::Succeeded);
+        assert_eq!(
+            clone_outcome(&err(KiraError::Cancelled), &idle),
+            Outcome::Cancelled
+        );
+        assert_eq!(
+            clone_outcome(&err(KiraError::NetworkError), &idle),
+            Outcome::Failed
+        );
+        // clone 本身成功、開 repo 失敗（open_cloned_repo）
+        assert_eq!(
+            clone_outcome(&err(KiraError::NotARepo), &idle),
+            Outcome::Failed
+        );
+        // DNS / TLS 階段按了取消：還沒有 callback 讀到，結果是 NETWORK_ERROR
+        assert!(!requested
+            .cancel_observed_in_callback
+            .load(Ordering::Relaxed));
+        assert_eq!(
+            clone_outcome(&err(KiraError::NetworkError), &requested),
+            Outcome::Cancelled
+        );
+    }
+
+    // ===== push / pull 的認證：GitHub 不收那把 token、或沒給認證方式 =====
+    // mockito 當 git server 與 /user。git 的請求一律 401、帶 Basic challenge（不帶的話 libgit2 不叫 callback，
+    // 量到的是別條路）；libgit2 重送到上限（15 輪）後放棄。token 從 ScriptedStore 讀、網址判斷放行測試 server，
+    // 每條都數 /user 被問幾次
+
+    use crate::github::auth::test_store::ScriptedStore;
+    use mockito::{Matcher, Mock, ServerGuard};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// libgit2 交出的帳密：token 當帳號、x-oauth-basic 當密碼
+    const OLD_BASIC: &str = "Basic b2xkOngtb2F1dGgtYmFzaWM="; // old:x-oauth-basic
+    const NEW_BASIC: &str = "Basic bmV3Ongtb2F1dGgtYmFzaWM="; // new:x-oauth-basic
+    const GIT_PATH: &str = r"^/kira\.git/";
+
+    /// 一個 commit、origin 指向測試 server 的 repo（登記好）：(資料夾, registry, repo_id, 分支)
+    fn repo_on(server_url: &str) -> (TempDir, Arc<RepoRegistry>, String, String) {
+        let dir = init_test_repo();
+        {
+            let repo = Repository::open(dir.path()).unwrap();
+            let sig = git2::Signature::now("test", "test@example.com").unwrap();
+            let tree_id = repo.index().unwrap().write_tree().unwrap();
+            let tree = repo.find_tree(tree_id).unwrap();
+            repo.commit(Some("HEAD"), &sig, &sig, "init", &tree, &[])
+                .unwrap();
+            repo.remote("origin", &format!("{server_url}/kira.git"))
+                .unwrap();
+        }
+        let branch = Repository::open(dir.path())
+            .unwrap()
+            .head()
+            .unwrap()
+            .shorthand()
+            .unwrap()
+            .to_string();
+        let registry = Arc::new(RepoRegistry::new());
+        let repo_id = open_and_register(&registry, &dir);
+        (dir, registry, repo_id, branch)
+    }
+
+    /// git 的探詢一律 401，至少收到一次；`challenge` = 帶 Basic 的 WWW-Authenticate；`auth` = 只收這種
+    /// Authorization（None = 不看）。不看時不能傳 `Matcher::Any`：mockito 的 header 比對 Any 也要求 header 存在，
+    /// 第一個沒帶認證的請求會對不上、拿到 501，libgit2 根本不叫 callback（量到的是 NETWORK_ERROR，很像重送到上限）。
+    /// 次數一律明寫：沒寫的話 mockito 預設「剛好 1 次」，`matched()` 對 14 次也回 false
+    async fn git_refuses(server: &mut ServerGuard, challenge: bool, auth: Option<Matcher>) -> Mock {
+        git_mock(server, challenge, auth)
+            .expect_at_least(1)
+            .create_async()
+            .await
+    }
+
+    /// 帶著這種 Authorization 的請求一次都不該來
+    async fn git_never_sees(server: &mut ServerGuard, auth: Matcher) -> Mock {
+        git_mock(server, true, Some(auth))
+            .expect(0)
+            .create_async()
+            .await
+    }
+
+    fn git_mock(server: &mut ServerGuard, challenge: bool, auth: Option<Matcher>) -> Mock {
+        let mut mock = server
+            .mock("GET", Matcher::Regex(GIT_PATH.into()))
+            .with_status(401);
+        if let Some(auth) = auth {
+            mock = mock.match_header("authorization", auth);
+        }
+        if challenge {
+            mock = mock.with_header("www-authenticate", r#"Basic realm="GitHub""#);
+        }
+        mock
+    }
+
+    /// /user 帶著 old 被問 `times` 次，回 `status`
+    async fn user_answers(server: &mut ServerGuard, status: usize, times: usize) -> Mock {
+        server
+            .mock("GET", "/user")
+            .match_header("authorization", "Bearer old")
+            .with_status(status)
+            .with_header("content-type", "application/json")
+            .with_body(r#"{"login": "octocat"}"#)
+            .expect(times)
+            .create_async()
+            .await
+    }
+
+    /// 走一次傳輸：認證照 `credentials` 建、settle 用 `store` 與 `api_base`（settle 之前先跑 `before_settle`）。
+    /// 回傳結果，與 settle 開始時 store 被讀了幾次（傳輸期間讀了幾次 token）
+    async fn transfer_via<T, C, W>(
+        op: Op,
+        (registry, repo_id): (&Arc<RepoRegistry>, &str),
+        credentials: C,
+        work: W,
+        (store, api_base): (&Arc<ScriptedStore>, &str),
+        before_settle: impl FnOnce() + Send + 'static,
+    ) -> (Result<T>, usize)
+    where
+        T: Send + 'static,
+        C: FnOnce() -> Credentials + Send + 'static,
+        W: FnOnce(&Repository, &Arc<TransportGate>, &Credentials) -> Result<T> + Send + 'static,
+    {
+        use crate::transport_gate::testkit;
+        let (gate, _log) = testkit::gate();
+        let reads = Arc::new(AtomicUsize::new(usize::MAX));
+        let (seen, store, api_base) = (Arc::clone(&reads), Arc::clone(store), api_base.to_string());
+        let result = run_transfer_core(
+            &gate,
+            registry,
+            repo_id,
+            op,
+            credentials,
+            work,
+            move |done, credentials| async move {
+                seen.store(store.loads(), Ordering::SeqCst);
+                before_settle();
+                settle_auth(&*store, &api_base, done, credentials).await
+            },
+        )
+        .await;
+        (result, reads.load(Ordering::SeqCst))
+    }
+
+    /// 測試的認證：token 從 `store` 讀、網址判斷放行測試 server
+    fn reading(store: &Arc<ScriptedStore>) -> impl FnOnce() -> Credentials + Send + 'static {
+        let source: Arc<dyn TokenStore> = Arc::clone(store) as Arc<dyn TokenStore>;
+        move || Credentials::accepting(source, |_| true)
+    }
+
+    fn push_to(
+        branch: &str,
+    ) -> impl FnOnce(&Repository, &Arc<TransportGate>, &Credentials) -> Result<PushResult> + Send + 'static
+    {
+        push_work("origin".into(), branch.into(), false, |_| {})
+    }
+
+    fn pull_from(
+        branch: &str,
+    ) -> impl FnOnce(&Repository, &Arc<TransportGate>, &Credentials) -> Result<PullResult> + Send + 'static
+    {
+        pull_work("origin".into(), branch.into(), |_| {})
+    }
+
+    /// GitHub 一直不收、/user 也說那把不能用：確定是 token 的問題 → 忘掉它、回 AUTH_FAILED（前端照舊登出）
+    #[tokio::test]
+    async fn test_auth_push_refused_and_user_401_forgets_the_token() {
+        let mut server = mockito::Server::new_async().await;
+        let git = git_refuses(&mut server, true, None).await;
+        let user = user_answers(&mut server, 401, 1).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::holding("old"));
+        let (result, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&store),
+            push_to(&branch),
+            (&store, &server.url()),
+            || {},
+        )
+        .await;
+        assert_eq!(result.unwrap_err().code(), "AUTH_FAILED");
+        assert_eq!(store.deletes(), 1);
+        user.assert_async().await;
+        git.assert_async().await;
+    }
+
+    /// GitHub 一直不收、但 /user 收那把（例：repo 存在、這個帳號沒有推送權限）：token 不動、照舊 NETWORK_ERROR
+    #[tokio::test]
+    async fn test_auth_push_refused_but_user_200_keeps_the_token() {
+        let mut server = mockito::Server::new_async().await;
+        let git = git_refuses(&mut server, true, None).await;
+        let user = user_answers(&mut server, 200, 1).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::holding("old"));
+        let (result, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&store),
+            push_to(&branch),
+            (&store, &server.url()),
+            || {},
+        )
+        .await;
+        assert_eq!(result.unwrap_err().code(), "NETWORK_ERROR");
+        assert_eq!(store.deletes(), 0);
+        user.assert_async().await;
+        git.assert_async().await;
+    }
+
+    /// 傳輸結束後、settle 之前有人重新登入：/user 問的是開始時那把（401），存著的已經是新的 → 不刪、AUTH_FAILED
+    /// （前端的登入代號也換了，不會登出）
+    #[tokio::test]
+    async fn test_auth_a_sign_in_between_the_transfer_and_settle_is_not_deleted() {
+        let mut server = mockito::Server::new_async().await;
+        let _git = git_refuses(&mut server, true, None).await;
+        let user = user_answers(&mut server, 401, 1).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::holding("old"));
+        let signed_in = Arc::clone(&store);
+        let (result, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&store),
+            push_to(&branch),
+            (&store, &server.url()),
+            move || signed_in.store("new").unwrap(),
+        )
+        .await;
+        assert_eq!(result.unwrap_err().code(), "AUTH_FAILED");
+        assert_eq!(store.deletes(), 0);
+        user.assert_async().await;
+    }
+
+    /// 401 沒給支援的認證方式：libgit2 不叫 callback、沒交出 token → 不是 token 的錯，不登出、不問 /user。
+    /// 碼分平台：macOS / Linux 的 libgit2 回 GIT_EAUTH，這時改回 ACCESS_DENIED；Windows 的 libgit2 走 WinHTTP，
+    /// 沒帶 challenge 的 401 回的不是 GIT_EAUTH，分類落到 GIT_ERROR（CI 實測）。兩者在畫面上都是「Push failed.」
+    #[tokio::test]
+    async fn test_auth_a_401_without_a_challenge_is_access_denied_not_a_sign_out() {
+        let mut server = mockito::Server::new_async().await;
+        let _git = git_refuses(&mut server, false, None).await;
+        let user = user_answers(&mut server, 401, 0).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::holding("old"));
+        let (result, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&store),
+            push_to(&branch),
+            (&store, &server.url()),
+            || {},
+        )
+        .await;
+        let code = result.unwrap_err().code();
+        assert_ne!(code, "AUTH_FAILED");
+        #[cfg(not(windows))]
+        assert_eq!(code, "ACCESS_DENIED");
+        #[cfg(windows)]
+        assert_eq!(code, "GIT_ERROR");
+        assert_eq!(store.deletes(), 0);
+        user.assert_async().await;
+    }
+
+    /// 沒交出 token 的兩種（新舊都一樣）：網址不在清單（正式的判斷只認 GitHub 的 HTTPS）、沒 token → GIT_ERROR、
+    /// 不問 /user
+    #[tokio::test]
+    async fn test_auth_no_token_handed_over_is_a_git_error_without_asking_github() {
+        let mut server = mockito::Server::new_async().await;
+        let _git = git_refuses(&mut server, true, None).await;
+        let user = user_answers(&mut server, 401, 0).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+
+        let holding = Arc::new(ScriptedStore::holding("old"));
+        let source: Arc<dyn TokenStore> = Arc::clone(&holding) as Arc<dyn TokenStore>;
+        let (not_github, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            move || Credentials::github(source),
+            push_to(&branch),
+            (&holding, &server.url()),
+            || {},
+        )
+        .await;
+        assert_eq!(not_github.unwrap_err().code(), "GIT_ERROR");
+
+        let empty = Arc::new(ScriptedStore::new(&[None]));
+        let (no_token, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&empty),
+            push_to(&branch),
+            (&empty, &server.url()),
+            || {},
+        )
+        .await;
+        assert_eq!(no_token.unwrap_err().code(), "GIT_ERROR");
+        assert_eq!(holding.deletes() + empty.deletes(), 0);
+        user.assert_async().await;
+    }
+
+    /// 交出 token 之後才回「不支援的認證方式」、/user 收那把：不是 token 的錯 → token 不動、不登出。
+    /// 分平台同上一條：macOS / Linux 的 libgit2 回 GIT_EAUTH（AUTH_FAILED），settle 拿那把問 /user、改回
+    /// ACCESS_DENIED；Windows 回 GIT_ERROR，settle 只對 AUTH_FAILED / NETWORK_ERROR 問 /user，所以不問
+    /// （CI 實測）。Windows 因此認不出這種情況下撤銷的 token。GitHub 的 git 端點回 401 時帶 Basic challenge
+    /// （匿名與錯的帳密都實測過），撤銷的 token 走的是上面重送到上限那幾條，Windows 上照樣問 /user、登出
+    #[tokio::test]
+    async fn test_auth_access_denied_after_handing_the_token_over_keeps_it() {
+        let mut server = mockito::Server::new_async().await;
+        let _anonymous = git_refuses(&mut server, true, Some(Matcher::Missing)).await;
+        let _with_token =
+            git_refuses(&mut server, false, Some(Matcher::Exact(OLD_BASIC.into()))).await;
+        let user = user_answers(&mut server, 200, if cfg!(windows) { 0 } else { 1 }).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::holding("old"));
+        let (result, _) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&store),
+            push_to(&branch),
+            (&store, &server.url()),
+            || {},
+        )
+        .await;
+        let code = result.unwrap_err().code();
+        assert_ne!(code, "AUTH_FAILED");
+        #[cfg(not(windows))]
+        assert_eq!(code, "ACCESS_DENIED");
+        #[cfg(windows)]
+        assert_eq!(code, "GIT_ERROR");
+        assert_eq!(store.deletes(), 0);
+        user.assert_async().await;
+    }
+
+    /// pull 也接上：同第一條
+    #[tokio::test]
+    async fn test_auth_pull_refused_and_user_401_forgets_the_token() {
+        let mut server = mockito::Server::new_async().await;
+        let git = git_refuses(&mut server, true, None).await;
+        let user = user_answers(&mut server, 401, 1).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::holding("old"));
+        let (result, _) = transfer_via(
+            Op::Pull,
+            (&registry, &repo_id),
+            reading(&store),
+            pull_from(&branch),
+            (&store, &server.url()),
+            || {},
+        )
+        .await;
+        assert_eq!(result.unwrap_err().code(), "AUTH_FAILED");
+        assert_eq!(store.deletes(), 1);
+        user.assert_async().await;
+        git.assert_async().await;
+    }
+
+    /// 傳輸途中有人重新登入（第二次讀起是 new）：libgit2 重送的每一輪交的都是開始時那把，server 收不到 new；
+    /// token 只在開始時讀一次；/user 問 old、401，存著的已是 new → 不刪
+    #[tokio::test]
+    async fn test_auth_a_sign_in_during_the_transfer_never_reaches_the_server() {
+        let mut server = mockito::Server::new_async().await;
+        let anonymous = git_refuses(&mut server, true, Some(Matcher::Missing)).await;
+        let old = git_refuses(&mut server, true, Some(Matcher::Exact(OLD_BASIC.into()))).await;
+        let new = git_never_sees(&mut server, Matcher::Exact(NEW_BASIC.into())).await;
+        let user = user_answers(&mut server, 401, 1).await;
+        let (_dir, registry, repo_id, branch) = repo_on(&server.url());
+        let store = Arc::new(ScriptedStore::new(&[Some("old"), Some("new")]));
+        let (result, reads_during_transfer) = transfer_via(
+            Op::Push,
+            (&registry, &repo_id),
+            reading(&store),
+            push_to(&branch),
+            (&store, &server.url()),
+            || {},
+        )
+        .await;
+        // 途中登入的那把一次都沒交出去；開始時那把有
+        new.assert_async().await;
+        old.assert_async().await;
+        anonymous.assert_async().await;
+        assert_eq!(reads_during_transfer, 1);
+        assert_eq!(result.unwrap_err().code(), "AUTH_FAILED");
+        assert_eq!(store.deletes(), 0);
+        user.assert_async().await;
     }
 }

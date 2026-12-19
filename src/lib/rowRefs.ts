@@ -4,7 +4,7 @@
  *
  * 照搬設計基準 `mockup/v8-kirazuri-lines-sys.html` 的 `orderedRefs` / `rowRefs` / `spokenRefs`（1192-1228）與
  * `refHTML`（1184-1190）的資料面。
- * 規則（`.claude/pi-plans/v8-0b-graph-states.md` §4、§5，子超 2026-10-08 定案）：
+ * 規則：
  *
  * 1. 順序：detached HEAD 停在這站時，最前面一個「HEAD」pill → HEAD 的分支 → 其餘本機分支，每個後面緊接
  *    **自己的** remote-tracking ref → 其他 remote → tag。同類之內依名稱排（JS 字串比較）：`GraphData.branches`
@@ -17,8 +17,8 @@
  *    以字元計（JS 的 length，同基準）——等寬字，字元就是寬度，基準與 app 不必量測就切在同一個地方。
  *    推送後最常見的「分支 + origin」：截斷後 32 + 6 = 38，所以分支排第一時自己的 origin 永遠不會被收。
  * 4. 圓標：HEAD 的分支 = 自己的線色與字母；它還沒有自己的線（剛開、還沒 commit）= 強調色與 HEAD 的字母。
- *    自己的 remote 跟著分支（同字同色、空心），分支還沒有自己的線時也一樣（規則 2 先於下面的寄宿；
- *    Phase 4 計畫 §6 Q7，子超 2026-10-08 定）。
+ *    自己的 remote 跟著分支（同字同色、空心），分支還沒有自己的線時也一樣
+ *    （規則 2 先於下面的寄宿）。
  *    本機 / remote 有自己的線 = 那條線的色與字母，remote 空心。沒有自己的線（寄宿：tip 停在別條線上）=
  *    無字（lodge），`--l` 用這站所在線的色。detached 的 HEAD pill = 這站所在線。tag 沒有圓標（菱形圖示）。
  */
@@ -94,13 +94,13 @@ export interface RoundelLook {
   beyond: boolean;
 }
 
-/** HEAD 的分支還沒有自己的線（剛開、寄宿、tip 在視窗外）：強調色就是它的偏好色，字母是 HEAD 的字母（決策 D） */
+/** HEAD 的分支還沒有自己的線（剛開、寄宿、tip 在視窗外）：強調色就是它的偏好色，字母是 HEAD 的字母 */
 export function headLook(routes: RouteMap, hollow: boolean): RoundelLook {
   return { color: routes.accent, letter: routes.head.letter ?? "?", hollow, lodge: false, beyond: false };
 }
 
 /** 照 ref 自己的位置畫：有自己的線 = 線色與字母；tip 停在別條線的站上（寄宿）= 無字，`--l` 是那站的線色；
- *  tip 不在視窗內 = 虛線圈（決策 C）。remote 一律空心 */
+ *  tip 不在視窗內 = 虛線圈。remote 一律空心 */
 export function placementLook(
   routes: RouteMap,
   ref: { kind: "head" | "local" | "remote"; line: string | null; target: string },
@@ -116,8 +116,8 @@ export function placementLook(
 
 /**
  * 側欄一列的圓標（基準 `renderBranches` 的 `roundel` + `wearOwnLine`）。null = 骨架圓點：路線圖還沒回來，
- * 或回來了但裡面沒有這個分支（分支清單先重讀、graph 最後才到的空檔；Phase 5 Q-L）。
- * HEAD 的分支沒有自己的線 → HEAD 的樣子，它自己的 remote 也是（空心；決策 D、Q7）；其餘照自己的位置。
+ * 或回來了但裡面沒有這個分支（分支清單先重讀、graph 最後才到的空檔；Phase 5）。
+ * HEAD 的分支沒有自己的線 → HEAD 的樣子，它自己的 remote 也是（空心）；其餘照自己的位置。
  * 自己的 remote 在整份清單裡找（identity 相同、名稱是 `<前綴>/<本機名>`，同 rowRefs 規則 2）：
  * 分支與它的 remote 不一定停在同一站（feat/t9d-watcher ↑1 ↓2）
  */
@@ -202,7 +202,7 @@ export function rowRefs(routes: RouteMap, oid: string, head: HeadInfo): RowRefs 
 
   const roundel = (r: Item): Pick<RefLabel, "color" | "letter" | "hollow" | "lodge"> => {
     if (r.kind === "tag") return { color: null, letter: "", hollow: false, lodge: false };
-    // HEAD 的分支還沒有自己的線（決策 D）；其餘照自己的位置——這一站在視窗內，不會是虛線圈。
+    // HEAD 的分支還沒有自己的線；其餘照自己的位置——這一站在視窗內，不會是虛線圈。
     // detached 的 pill 的 line 就是這站的線
     const { color, letter, hollow, lodge } =
       r.kind === "head" && r.line === null

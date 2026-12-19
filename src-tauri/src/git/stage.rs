@@ -47,7 +47,7 @@ fn collect_paths_with_status(repo: &Repository, flags: Status) -> Result<Vec<Str
         .iter()
         // Skip conflicted entries — bulk stage/unstage must not silently
         // resolve a conflict by collapsing stages 1/2/3 into a normal staged
-        // file (Codex review finding). libgit2 sets both
+        // file. libgit2 sets both
         // CONFLICTED and WT_MODIFIED on conflict working copies, so a naive
         // intersects(WT_*) match would include them.
         .filter(|e| !e.status().is_conflicted())
