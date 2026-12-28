@@ -1,5 +1,5 @@
 import type { NoticeInput } from "@/stores/noticeStore";
-import { isRepoBusy, REPO_BUSY_DETAIL } from "@/lib/tauri";
+import { FILES_IN_THE_WAY_DETAIL, isRepoBusy, REPO_BUSY_DETAIL } from "@/lib/tauri";
 
 export type BranchOp = "checkout" | "delete" | "create";
 
@@ -16,6 +16,8 @@ const NEXT: Record<BranchOp, Record<string, string>> = {
     DIRTY_TREE: "Commit or stash first.",
     REPOSITORY_NOT_CLEAN: "Finish the merge first.",
     BRANCH_NOT_FOUND: "Branch not found.",
+    CHECKOUT_CONFLICT: FILES_IN_THE_WAY_DETAIL,
+    BRANCH_IN_USE: "Open in another worktree.",
   },
   delete: {
     BRANCH_UNMERGED: "It has unmerged commits.",

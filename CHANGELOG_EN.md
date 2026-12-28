@@ -6,6 +6,24 @@ This file tracks notable changes to the README. Format inspired by [Keep a Chang
 
 Before the source was opened, development happened in a private repository, `kira-app`. "kira-app PR #N" and the commit hashes in those entries point there; pull requests in this repository start again at #1.
 
+## [2026-12-28] — Pull and branch switches no longer lose local files git does not track, or unpushed commits; two weeks of using it before building more
+
+### Added
+
+- "When Kira refuses": what to do when the sign says "Move local files first.", "Can't fast-forward. Merge manually." or "Branch is locked.", why not to run `git pull` in a terminal instead, and what Kira still can't stop
+
+### Changed
+
+- "Where it is right now" says development is paused while I use it myself, with the next step decided on 2027-01-11 (the measures and rules are in `docs/PRD.md`, in Chinese)
+
+### Technical notes (not in the README; kept here for the record)
+
+- A pull or a branch switch that would overwrite or delete a local file git does not track (untracked, or ignored like `.env`) is refused, forced switches included: the file and the local branch stay as they were, and the sign says "Move local files first." What used to be lost silently: an ignored file where the other side has a file of the same name (normal switches and pulls); a local folder holding such a file where the other side has a file of the same name, and a submodule that is removed or becomes a plain folder (switches and pulls, the whole folder deleted); a forced switch also deleted a local folder sitting where a tracked path belongs
+- In that case pull returns `CHECKOUT_CONFLICT` instead of the `CONFLICT` it shares with diverged branches: for those the sign says "Merge manually.", and running git pull in a terminal as told would still overwrite the ignored file
+- When another tool switches branches during a pull, the pull stops before it touches files or the local branch (the remote-tracking ref is already updated): it returns `HEAD_CHANGED` and the sign says "Branch changed. Try again." It used to decide on the newly checked out branch whether it could fast-forward, then move the original one: unpushed commits there vanished from the branch (left only in the reflog), while the pull reported success and switched back. The branch is also locked while files are written, so a commit another tool makes on it then fails instead of succeeding and being overwritten. A switch made once writing has started still gets through: no commits are lost, but the pulled files end up in the other branch's working tree
+- When the branch is already locked, the pull touches no files and returns `BRANCH_LOCKED`; the sign says "Branch is locked." A pull that is killed or loses power while writing files leaves that lock behind, to be deleted by hand (steps in the README)
+- Switching to a branch another worktree is using (checked out, or in the middle of a rebase or bisect on it) is refused up front with `BRANCH_IN_USE`, and the sign says "Open in another worktree." For a checked-out branch it used to report a failure too, but only after the working tree and index had been replaced with that branch's content, so the next commit put it on the original branch; from a detached HEAD, or with the other worktree in a rebase or bisect, it did not even fail and just switched
+
 ## [2026-12-16] — A pull cut short by quitting leaves the tracking ref alone, a close after hiding hides again, and a transfer failure after a repo switch and the reason for REPO_BUSY reach the sign
 
 ### Technical notes (not in the README; kept here for the record)

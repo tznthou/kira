@@ -402,6 +402,12 @@ export function confirmClose(closeId: number): Promise<void> {
   return invoke<void>("app_close_now", { close_id: closeId });
 }
 
+/**
+ * CHECKOUT_CONFLICT（pull 與切分支）：沒進版控的本機檔（未追蹤或被忽略）擋在要寫的位置上，後端不蓋。
+ * 叫人先移走，不能叫人去終端機 merge / pull：git 會直接蓋掉被忽略的檔
+ */
+export const FILES_IN_THE_WAY_DETAIL = "Move local files first.";
+
 // push / pull 失敗 → 站牌提示的文案。verb 照按鈕上的字（沒有 upstream 時是 Publish）；
 // 元件層不解碼錯誤碼（同 commitNotice）
 export function transportErrorNotice(
@@ -420,6 +426,14 @@ export function transportErrorNotice(
       return { title: "Can't fast-forward.", detail: "Merge manually." };
     case "REPOSITORY_NOT_CLEAN":
       return { title: `${verb} failed.`, detail: "Commit your changes first." };
+    case "CHECKOUT_CONFLICT":
+      return { title: `${verb} failed.`, detail: FILES_IN_THE_WAY_DETAIL };
+    // 別的工具切走了分支，後端沒動任何東西；失敗後會重讀，站牌換成新的分支，再按就是拉新的那條
+    case "HEAD_CHANGED":
+      return { title: `${verb} failed.`, detail: "Branch changed. Try again." };
+    // 分支的 .lock 檔已經在了：別的 git 程式正在用，或上次 pull 寫檔時被強制結束留下的（README 有恢復步驟）
+    case "BRANCH_LOCKED":
+      return { title: `${verb} failed.`, detail: "Branch is locked." };
     case "INVALID_REMOTE":
       return { title: `${verb} failed.`, detail: "Remote not found." };
     case "INVALID_BRANCH_NAME":

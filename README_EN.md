@@ -34,7 +34,7 @@ Kira flips the priority: **looking comes first.** Reading log, following a branc
 
 ## Where it is right now
 
-Status: **pre-release**. Everything in the table below works; there just hasn't been a first release yet. What's left is the last stretch of the v8 design port (the dialogs, Clone, the home screen) and a full hands-on check before release.
+Status: **pre-release**. Everything in the table below works; there just hasn't been a first release yet. What's left is the last stretch of the v8 design port (the dialogs, Clone, the home screen) and a full hands-on check before release; for now development is paused while I use it myself, and what comes next gets decided on 2027-01-11.
 
 | Area | State |
 |------|------|
@@ -55,6 +55,52 @@ Status: **pre-release**. Everything in the table below works; there just hasn't 
 | v8 design port (shell, route map, sidebar / right pane / diff done; the dialogs, Clone and the home screen next) | 🚧 |
 
 Task breakdown: [`docs/PLAN.md`](docs/PLAN.md). IPC schema: [`docs/SPEC.md`](docs/SPEC.md). User stories: [`docs/PRD.md`](docs/PRD.md).
+
+---
+
+## When Kira refuses
+
+### Move local files first.
+
+Going ahead would overwrite or delete a local file git does not track (untracked, or ignored by `.gitignore`, like `.env`), so Kira did not switch branches or touch your files. Move that file out of the project, then press the button again. A backup copy is not enough: while the original stays where it is, Kira keeps refusing.
+
+**Don't run `git pull` or `git switch` in a terminal instead.** By default git overwrites ignored files and reports success, and the old contents are not in git, so there is nothing to restore.
+
+If the other side added a file of the same name, that file is tracked after the pull: putting your own back shows it as modified, so take care not to commit a secret.
+
+### Can't fast-forward. Merge manually.
+
+Merging in a terminal overwrites ignored files too, and `--no-overwrite-ignore` does not stop it. **Before merging, copy the ignored files you care about out of the project**: the list below has to be checked by eye, and the copies are there if you miss one.
+
+Then list what the other side added or changed (replace `main` with your branch):
+
+```bash
+git -c core.quotePath=false diff --name-only --no-renames --diff-filter=d HEAD...origin/main
+```
+
+If a path on the list is the same as a file you ignore, or one is a parent folder of the other (they added a file `cfg`, you have `cfg/my.key`), move your file out of the project first. Names that differ only in case count as the same: macOS ignores case by default, so their `.ENV` overwrites your `.env`. If either side renamed a folder, or you can't tell, move every ignored file you care about out of the way before merging.
+
+Then merge that same target: `git merge origin/main`. Kira pulls the branch of the same name on `origin`. If yours tracks something else (a fork following `upstream/main`, say), `git pull` merges that instead, so compare against it.
+
+### Branch is locked.
+
+Another git program is using the branch: wait for it, then press the button again. If nothing else is running, an earlier pull was killed or lost power while writing files. It left the lock file behind, and possibly half-written files in the working tree; until the lock file is gone you can't commit on that branch either. In order (replace `main` with your branch):
+
+1. Quit Kira and make sure no other git program is running
+2. **Back up first.** Copy every file git does not track and you can't lose (untracked ones, and ignored ones like `.env`) out of the project, and open the copies to check them. Step 4 takes untracked files away, and sometimes takes or deletes ignored ones too; what it deletes can't be restored
+3. In the project folder, delete the lock file: `rm -- "$(git rev-parse --git-path refs/heads/main.lock)"`. If `git status` lists nothing but your own changes, you are done; skip the rest
+4. Put the working tree back to the last commit: `git stash -u`
+5. Open Kira and pull again. If it says "Move local files first.", move them out as described above and press again
+6. Put the files from step 2 back. Anything you forgot to back up may be in the stash: `git -c core.quotePath=false ls-tree -r --name-only 'stash@{0}^3'` lists what went in, and `git restore --source='stash@{0}^3' -- <path>` gets it back
+
+Don't use `git clean`: it deletes your own untracked files as well.
+
+### What it still can't stop
+
+Kira checks before it starts writing, and can't see what other programs do during the short time files are being written:
+
+- A file another program creates at the same spot just then can still be overwritten
+- If you switch branches in another tool just then, the pulled files can end up in that branch's working tree (no commits are lost). Wait for the pull to finish before switching elsewhere
 
 ---
 

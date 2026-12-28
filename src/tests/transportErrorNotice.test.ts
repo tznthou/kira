@@ -14,6 +14,15 @@ describe("transportErrorNotice", () => {
       title: "Pull failed.",
       detail: "Commit your changes first.",
     });
+    expect(n("Pull", { code: "CHECKOUT_CONFLICT" })).toEqual({
+      title: "Pull failed.",
+      detail: "Move local files first.",
+    });
+    expect(n("Pull", { code: "HEAD_CHANGED" })).toEqual({
+      title: "Pull failed.",
+      detail: "Branch changed. Try again.",
+    });
+    expect(n("Pull", { code: "BRANCH_LOCKED" })).toEqual({ title: "Pull failed.", detail: "Branch is locked." });
     expect(n("Push", { code: "INVALID_REMOTE" })).toEqual({ title: "Push failed.", detail: "Remote not found." });
     expect(n("Push", { code: "INVALID_BRANCH_NAME" })).toEqual({
       title: "Push failed.",

@@ -3,11 +3,12 @@ use std::sync::Arc;
 
 use crate::error::{KiraError, Result};
 use crate::git::branch;
+use crate::git::local_files::refuse_losing_local_files;
 use crate::github::auth::TokenStore;
 use git2::{
-    build::CheckoutBuilder, AutotagOption, BranchType, Cred, CredentialType, ErrorClass, ErrorCode,
-    FetchOptions, PushOptions, RemoteCallbacks, RemoteUpdateFlags, Repository, RepositoryState,
-    StatusOptions,
+    build::CheckoutBuilder, AnnotatedCommit, AutotagOption, BranchType, Cred, CredentialType,
+    ErrorClass, ErrorCode, FetchOptions, PushOptions, RemoteCallbacks, RemoteUpdateFlags,
+    Repository, RepositoryState, StatusOptions, Transaction,
 };
 use serde::Serialize;
 use url::Url;
@@ -542,6 +543,7 @@ where
 /// Pull = fetch + fast-forward only。Diverged / normal merge 一律回 MergeConflict（不嘗試 auto-merge）。
 ///
 /// Precondition：working tree 沒有 staged 或 unstaged tracked 變更（untracked 不阻）。
+/// HEAD 要在 `branch` 上（不在就 HeadChanged，什麼都不動）：前端的分支名可能是舊的，下載途中別的工具也可能切走。
 /// Unborn HEAD 場景：本地 repo 沒任何 commit 時，pull 第一次會建 `refs/heads/{branch}` 指向 remote。
 ///
 /// `enter_local`：下載完、寫本機之前呼叫一次（更新追蹤 ref 與 `FETCH_HEAD` 也算寫本機）。回 Err = 程式選了
@@ -579,6 +581,9 @@ where
     // 通用 git2::Error → KiraError 轉換；closure 不 capture 任何值故 Copy + Fn，可重複用於每個 .map_err。
     let classify = |e: git2::Error| classify_git_error(&e, RemoteOp::Pull);
 
+    validate_branch_name(branch)?;
+    let local_ref_name = format!("refs/heads/{branch}");
+
     if repo.state() != RepositoryState::Clean {
         return Err(KiraError::RepositoryNotClean);
     }
@@ -587,10 +592,14 @@ where
     status_opts.include_untracked(false).include_ignored(false);
     let statuses = repo.statuses(Some(&mut status_opts)).map_err(classify)?;
     if !statuses.is_empty() {
-        return Err(KiraError::RepositoryNotClean);
+        // 上次寫檔途中被強制結束的話，寫到一半的檔與鎖檔會一起留下。前端對 RepositoryNotClean 寫「先 commit」，
+        // 鎖著時 commit 不了，要先說是鎖住
+        return Err(match lock_branch(repo, &local_ref_name) {
+            Err(KiraError::BranchLocked) => KiraError::BranchLocked,
+            _ => KiraError::RepositoryNotClean,
+        });
     }
 
-    validate_branch_name(branch)?;
     let mut remote = open_remote(repo, remote_name)?;
 
     let mut callbacks = RemoteCallbacks::new();
@@ -641,20 +650,34 @@ where
         .reference_to_annotated_commit(&remote_ref)
         .map_err(classify)?;
 
-    let local_ref_name = format!("refs/heads/{branch}");
+    // 呼叫之前或下載途中，別的工具可能切走了：工作目錄已經是別的分支的，不能寫
+    require_head_on(repo, &local_ref_name)?;
 
-    // 先 checkout_tree(safe) 再 advance ref。
-    // - safe mode 會 reject untracked overwrite（避免靜默覆蓋使用者未提交的同名檔案）
-    // - 若 checkout 失敗，ref 還沒動，repo 保持 transactional consistency
+    // 先 checkout_tree(safe) 再 advance ref：checkout 失敗時 ref 還沒動，repo 保持 transactional consistency。
+    // checkout 會弄丟沒進版控的本機檔（未追蹤或被忽略）→ CheckoutConflict，不動：靠 `refuse_losing_local_files`
+    // 先查；`overwrite_ignored(false)` 只讓 libgit2 規劃 checkout 時再看一次同一個路徑上被忽略的檔（預設會蓋）。
+    // 開始寫檔之後別的程式才產生的檔，兩個都看不到。
+    // 不回 MergeConflict：前端對它寫「Merge manually.」，照做去跑 git pull 反而會蓋掉被忽略的檔
     let target_commit = repo.find_commit(remote_oid).map_err(classify)?;
     let target_tree = target_commit.tree().map_err(classify)?;
     let mut co = CheckoutBuilder::new();
-    co.safe();
+    co.safe().overwrite_ignored(false);
+    let mut checkout_target = || -> Result<()> {
+        refuse_losing_local_files(repo, &target_tree, false)?;
+        // 檔案多時上面要查一陣子，寫第一個檔之前再看一次有沒有被切走
+        require_head_on(repo, &local_ref_name)?;
+        repo.checkout_tree(target_tree.as_object(), Some(&mut co))
+            .map_err(|e| match e.code() {
+                ErrorCode::Conflict => KiraError::CheckoutConflict,
+                _ => classify(e),
+            })
+    };
 
     // Unborn HEAD：第一次 pull 拉初始 commit 過來
     if repo.head().is_err() {
-        repo.checkout_tree(target_tree.as_object(), Some(&mut co))
-            .map_err(classify)?;
+        // 建分支要鎖它；已經鎖著就在寫檔之前說，不要寫完檔才失敗
+        drop(lock_branch(repo, &local_ref_name)?);
+        checkout_target()?;
         repo.reference(
             &local_ref_name,
             remote_oid,
@@ -666,30 +689,75 @@ where
         return count_new_commits(repo, remote_oid, None);
     }
 
-    let (analysis, _) = repo.merge_analysis(&[&annotated]).map_err(classify)?;
+    match fast_forward(repo, &local_ref_name, &annotated, checkout_target)? {
+        // 算 fast-forward 加進來的 commits：walk remote_oid 並 hide 舊位置的 ancestors
+        Some(old) => count_new_commits(repo, remote_oid, Some(old)),
+        None => Ok(0),
+    }
+}
 
+/// HEAD 在 `refname` 上。第一次拉取時 HEAD 指向還沒有 commit 的分支，名稱可以跟遠端的不同，但 `refname` 要還不存在
+fn require_head_on(repo: &Repository, refname: &str) -> Result<()> {
+    let classify = |e: git2::Error| classify_git_error(&e, RemoteOp::Pull);
+    let on_it = match repo.head() {
+        // 解析到底的名稱，跟前端拿到的分支名同一種算法：HEAD 可能停在指向別的分支的 symbolic ref 上
+        Ok(head) => head.name() == Some(refname),
+        Err(e) if e.code() == ErrorCode::UnbornBranch => {
+            let local = repo.find_reference(refname);
+            local.is_err_and(|e| e.code() == ErrorCode::NotFound)
+        }
+        Err(e) => return Err(classify(e)),
+    };
+    if on_it {
+        Ok(())
+    } else {
+        Err(KiraError::HeadChanged)
+    }
+}
+
+/// 鎖住 `refname`（`refs/heads/<branch>.lock`），回傳值放掉就解鎖；已經被鎖住回 BranchLocked
+fn lock_branch<'r>(repo: &'r Repository, refname: &str) -> Result<Transaction<'r>> {
+    let classify = |e: git2::Error| classify_git_error(&e, RemoteOp::Pull);
+    let mut refs = repo.transaction().map_err(classify)?;
+    refs.lock_ref(refname).map_err(|e| match e.code() {
+        ErrorCode::Locked => KiraError::BranchLocked,
+        _ => classify(e),
+    })?;
+    Ok(refs)
+}
+
+/// 把 `refname` 快轉到 `target`：`write_files` 換好工作目錄才移動分支。回傳移動前的位置，已經是最新的回 `None`，
+/// 不能快轉回 MergeConflict。
+///
+/// 判斷的與移動的是同一個分支（不是「目前的 HEAD」），而且從判斷到移動都鎖著它：寫檔途中別的工具在這個分支上
+/// commit 會失敗、說鎖不到 ref；不鎖的話那個 commit 會成功，再被這裡的移動蓋掉
+fn fast_forward(
+    repo: &Repository,
+    refname: &str,
+    target: &AnnotatedCommit,
+    write_files: impl FnOnce() -> Result<()>,
+) -> Result<Option<git2::Oid>> {
+    let classify = |e: git2::Error| classify_git_error(&e, RemoteOp::Pull);
+    let mut refs = lock_branch(repo, refname)?;
+
+    let local = repo.find_reference(refname).map_err(classify)?;
+    // 指向別的 ref 的分支（`git symbolic-ref`）不支援：移動它會把那個指向換成 commit
+    let old = local.target().ok_or(KiraError::BranchNotFound)?;
+    let (analysis, _) = repo
+        .merge_analysis_for_ref(&local, &[target])
+        .map_err(classify)?;
     if analysis.is_up_to_date() {
-        return Ok(0);
+        return Ok(None);
+    }
+    if !analysis.is_fast_forward() {
+        return Err(KiraError::MergeConflict);
     }
 
-    if analysis.is_fast_forward() {
-        let old_head = repo.head().ok().and_then(|h| h.target());
-
-        repo.checkout_tree(target_tree.as_object(), Some(&mut co))
-            .map_err(classify)?;
-
-        let mut local_ref = repo.find_reference(&local_ref_name).map_err(classify)?;
-        local_ref
-            .set_target(remote_oid, "kira pull: fast-forward")
-            .map_err(classify)?;
-        repo.set_head(&local_ref_name).map_err(classify)?;
-
-        // 算 fast-forward 加進來的 commits：walk remote_oid 並 hide old_head 的 ancestors
-        return count_new_commits(repo, remote_oid, old_head);
-    }
-
-    // Normal merge / 其他 → MergeConflict（fetch 已生效，remote-tracking ref 已更新）
-    Err(KiraError::MergeConflict)
+    write_files()?;
+    refs.set_target(refname, target.id(), None, "kira pull: fast-forward")
+        .map_err(classify)?;
+    refs.commit().map_err(classify)?;
+    Ok(Some(old))
 }
 
 /// 用 revwalk 算 `target` 比 `hide` 多多少 commits（hide=None 等於整條 chain count）。
@@ -1164,6 +1232,16 @@ mod tests {
         // local 仍 unborn
         assert!(local.head().is_err());
 
+        // 分支被鎖著時，寫檔之前就要停
+        let lock = local
+            .path()
+            .join(format!("refs/heads/{producer_branch}.lock"));
+        std::fs::write(&lock, "").unwrap();
+        let result = pull(&local, "origin", &producer_branch, |_| {});
+        assert!(matches!(result, Err(KiraError::BranchLocked)), "{result:?}");
+        assert!(!local.workdir().unwrap().join("a.txt").exists());
+        std::fs::remove_file(&lock).unwrap();
+
         let count = pull(&local, "origin", &producer_branch, |_| {}).unwrap();
         assert_eq!(count, 1);
         assert_eq!(local.head().unwrap().target(), Some(oid_a));
@@ -1254,10 +1332,10 @@ mod tests {
         .unwrap();
 
         let result = pull(&local1, "origin", &branch, |_| {});
-        // 應拒絕：classify_git_error 對 Checkout class / Conflict code 會回 MergeConflict
+        // 跟分叉（MergeConflict）分開：站牌對分叉寫「Merge manually.」，照做去跑 git pull 會蓋掉被忽略的檔
         assert!(
-            result.is_err(),
-            "expected error to protect untracked file, got {result:?}"
+            matches!(result, Err(KiraError::CheckoutConflict)),
+            "expected CheckoutConflict to protect untracked file, got {result:?}"
         );
 
         // ref 不應 advance（仍指向 oid_a）
@@ -1270,6 +1348,328 @@ mod tests {
         // local untracked b.txt 內容沒被覆蓋
         let b_content = std::fs::read_to_string(local1.workdir().unwrap().join("b.txt")).unwrap();
         assert_eq!(b_content, "local-uncommitted-content");
+    }
+
+    // 沒進版控的檔 git 救不回來：遠端新增的檔要寫的位置上有它就拒絕，檔案與分支都不動。
+    // 第一次 pull（HEAD 是 unborn）走另一段 checkout，一起驗
+    #[test]
+    fn test_pull_refuses_to_overwrite_files_git_does_not_track() {
+        use std::fs;
+        // (忽略規則, 遠端新增的檔, 本機沒進版控的檔)
+        let cases = [
+            (".env", ".env", ".env"),
+            ("build/", "build", "build/local.db"),
+            ("*.key", "a", "a/my.key"),
+            ("cfg", "cfg/x.txt", "cfg"),
+        ];
+        for (ignore, theirs, mine) in cases {
+            for unborn in [false, true] {
+                let (_d1, producer) = init_test_repo_with_config();
+                let bare_dir = init_bare_remote();
+                add_origin_remote(&producer, &bare_dir);
+                let base = commit_in(&producer, "a.txt", "A", "A");
+                let branch = current_branch(&producer);
+                push(&producer, "origin", &branch, false, |_| {}).unwrap();
+
+                let (_d2, local) = if unborn {
+                    let (dir, repo) = init_test_repo_with_config();
+                    add_origin_remote(&repo, &bare_dir);
+                    (dir, repo)
+                } else {
+                    clone_into_working(&bare_dir)
+                };
+
+                let theirs_full = producer.workdir().unwrap().join(theirs);
+                fs::create_dir_all(theirs_full.parent().unwrap()).unwrap();
+                commit_in(&producer, theirs, "theirs", "B");
+                push(&producer, "origin", &branch, false, |_| {}).unwrap();
+
+                fs::write(local.path().join("info/exclude"), ignore).unwrap();
+                let mine_full = local.workdir().unwrap().join(mine);
+                fs::create_dir_all(mine_full.parent().unwrap()).unwrap();
+                fs::write(&mine_full, "mine").unwrap();
+
+                let result = pull(&local, "origin", &branch, |_| {});
+                let kept = fs::read_to_string(&mine_full).ok();
+                assert_eq!(kept.as_deref(), Some("mine"), "{mine}, unborn={unborn}");
+                assert!(
+                    matches!(result, Err(KiraError::CheckoutConflict)),
+                    "{mine}, unborn={unborn}: {result:?}"
+                );
+                let head = local.head().ok().and_then(|h| h.target());
+                assert_eq!(head, (!unborn).then_some(base), "{mine}, unborn={unborn}");
+            }
+        }
+    }
+
+    // 對照：沒撞到的被忽略檔不擋 pull，也留著
+    #[test]
+    fn test_pull_leaves_ignored_files_that_are_not_in_the_way() {
+        let (_d1, producer) = init_test_repo_with_config();
+        let bare_dir = init_bare_remote();
+        add_origin_remote(&producer, &bare_dir);
+        commit_in(&producer, "a.txt", "A", "A");
+        let branch = current_branch(&producer);
+        push(&producer, "origin", &branch, false, |_| {}).unwrap();
+        let (_d2, local) = clone_into_working(&bare_dir);
+        commit_in(&producer, "b.txt", "B", "B");
+        push(&producer, "origin", &branch, false, |_| {}).unwrap();
+
+        std::fs::write(local.path().join("info/exclude"), ".env").unwrap();
+        let mine = local.workdir().unwrap().join(".env");
+        std::fs::write(&mine, "mine").unwrap();
+        assert_eq!(pull(&local, "origin", &branch, |_| {}).unwrap(), 1);
+        assert_eq!(std::fs::read_to_string(&mine).unwrap(), "mine");
+    }
+
+    // 子模組改成一般資料夾：遠端只多了 lib/x，但 libgit2 會把整個 lib 刪掉重建
+    #[test]
+    fn test_pull_keeps_local_files_in_a_submodule_that_becomes_a_folder() {
+        let (_d1, producer) = init_test_repo_with_config();
+        let bare_dir = init_bare_remote();
+        add_origin_remote(&producer, &bare_dir);
+        commit_in(&producer, "a.txt", "A", "A");
+        let mut index = producer.index().unwrap();
+        let mut gitlink = index.get(0).unwrap();
+        gitlink.path = b"lib".to_vec();
+        gitlink.mode = 0o160000;
+        gitlink.id = producer.head().unwrap().target().unwrap();
+        index.add(&gitlink).unwrap();
+        index.write().unwrap();
+        commit_in(&producer, "a.txt", "A2", "with submodule");
+        let branch = current_branch(&producer);
+        push(&producer, "origin", &branch, false, |_| {}).unwrap();
+        let (_d2, local) = clone_into_working(&bare_dir);
+        let base = local.head().unwrap().target();
+
+        index.read(true).unwrap();
+        index.remove_path(std::path::Path::new("lib")).unwrap();
+        index.write().unwrap();
+        std::fs::create_dir_all(producer.workdir().unwrap().join("lib")).unwrap();
+        commit_in(&producer, "lib/x", "X", "folder now");
+        push(&producer, "origin", &branch, false, |_| {}).unwrap();
+
+        let mine = local.workdir().unwrap().join("lib/key");
+        std::fs::write(&mine, "mine").unwrap();
+        let result = pull(&local, "origin", &branch, |_| {});
+        assert_eq!(std::fs::read_to_string(&mine).ok().as_deref(), Some("mine"));
+        assert!(
+            matches!(result, Err(KiraError::CheckoutConflict)),
+            "{result:?}"
+        );
+        assert_eq!(local.head().unwrap().target(), base);
+    }
+
+    /// 本機分支有一個沒推的 commit；`old` 停在遠端分支的上一個 commit，從它快轉得到遠端。
+    /// `remote_moved`：遠端又多一個 commit（分叉），不然只有本機領先
+    fn ahead_with_an_older_branch(
+        remote_moved: bool,
+    ) -> (TempDir, Repository, TempDir, String, git2::Oid) {
+        let (_d1, producer) = init_test_repo_with_config();
+        let bare_dir = init_bare_remote();
+        add_origin_remote(&producer, &bare_dir);
+        let old = commit_in(&producer, "a.txt", "A", "A");
+        commit_in(&producer, "b.txt", "B", "B");
+        let branch = current_branch(&producer);
+        push(&producer, "origin", &branch, false, |_| {}).unwrap();
+        let (d2, local) = clone_into_working(&bare_dir);
+        local
+            .branch("old", &local.find_commit(old).unwrap(), false)
+            .unwrap();
+        let mine = commit_in(&local, "mine.txt", "M", "mine");
+        if remote_moved {
+            commit_in(&producer, "c.txt", "C", "C");
+            push(&producer, "origin", &branch, false, |_| {}).unwrap();
+        }
+        (d2, local, bare_dir, branch, mine)
+    }
+
+    // 別的工具在下載途中切走：照新的 HEAD 判斷會說能快轉，但要移動的是原本的分支，沒推的 commit 就丟了
+    #[test]
+    fn test_pull_stops_when_head_moved_to_another_branch() {
+        for remote_moved in [false, true] {
+            for detached in [false, true] {
+                for before_the_pull in [false, true] {
+                    let case = format!(
+                        "remote_moved={remote_moved}, detached={detached}, before={before_the_pull}"
+                    );
+                    let (_d, local, _bare, branch, mine) = ahead_with_an_older_branch(remote_moved);
+                    let refname = format!("refs/heads/{branch}");
+                    let old = local.find_reference("refs/heads/old").unwrap();
+                    let old = old.target().unwrap();
+                    let switch = || {
+                        let tree = local.find_commit(old).unwrap().into_object();
+                        local.checkout_tree(&tree, None).unwrap();
+                        if detached {
+                            local.set_head_detached(old).unwrap();
+                        } else {
+                            local.set_head("refs/heads/old").unwrap();
+                        }
+                    };
+                    if before_the_pull {
+                        switch();
+                    }
+                    let result = super::pull(
+                        &local,
+                        "origin",
+                        &branch,
+                        |_| {},
+                        || {
+                            if !before_the_pull {
+                                switch();
+                            }
+                            Ok(())
+                        },
+                        &Credentials::none(),
+                    );
+                    let tip = local.find_reference(&refname).unwrap().target();
+                    assert_eq!(tip, Some(mine), "{case}: the unpushed commit is gone");
+                    assert!(
+                        matches!(result, Err(KiraError::HeadChanged)),
+                        "{case}: {result:?}"
+                    );
+                    assert_eq!(local.head_detached().unwrap(), detached, "{case}");
+                    assert_eq!(local.head().unwrap().target(), Some(old), "{case}");
+                    assert!(
+                        !local.workdir().unwrap().join("b.txt").exists(),
+                        "{case}: checkout wrote the worktree"
+                    );
+                }
+            }
+        }
+    }
+
+    // 別的 git 程式正鎖著分支，或上次寫到一半被強制結束留下的：說得出原因，什麼都不動
+    #[test]
+    fn test_pull_says_when_the_branch_is_locked() {
+        let (_d1, local, _bare, _d2, branch, _oid_c) = behind_by_two();
+        let base = local.head().unwrap().target();
+        let lock = local.path().join(format!("refs/heads/{branch}.lock"));
+        std::fs::write(&lock, "").unwrap();
+        let result = pull(&local, "origin", &branch, |_| {});
+        assert!(matches!(result, Err(KiraError::BranchLocked)), "{result:?}");
+        assert_eq!(local.head().unwrap().target(), base);
+        assert!(!local.workdir().unwrap().join("c.txt").exists());
+        assert!(lock.exists(), "someone else's lock");
+
+        // 寫到一半的檔還在時也要說是鎖住：叫人先 commit，鎖著也 commit 不了
+        let file = local.workdir().unwrap().join("a.txt");
+        let before = std::fs::read(&file).unwrap();
+        std::fs::write(&file, "half").unwrap();
+        let result = pull(&local, "origin", &branch, |_| {});
+        assert!(matches!(result, Err(KiraError::BranchLocked)), "{result:?}");
+        std::fs::remove_file(&lock).unwrap();
+        let result = pull(&local, "origin", &branch, |_| {});
+        assert!(
+            matches!(result, Err(KiraError::RepositoryNotClean)),
+            "{result:?}"
+        );
+        assert!(!lock.exists(), "looking must not leave a lock behind");
+        std::fs::write(&file, before).unwrap();
+        assert_eq!(pull(&local, "origin", &branch, |_| {}).unwrap(), 2);
+    }
+
+    // 判斷與移動的是同一個分支：HEAD 就算停在別處，也不會拿它來判斷這個分支能不能快轉
+    #[test]
+    fn test_fast_forward_judges_the_branch_it_moves() {
+        let (_d, local, _bare, branch, mine) = ahead_with_an_older_branch(true);
+        let mut remote = local.find_remote("origin").unwrap();
+        remote.fetch(&[&branch], None, None).unwrap();
+        let tracking = local
+            .find_reference(&format!("refs/remotes/origin/{branch}"))
+            .unwrap();
+        let target = local.reference_to_annotated_commit(&tracking).unwrap();
+        local.set_head("refs/heads/old").unwrap();
+        let refname = format!("refs/heads/{branch}");
+        let result = fast_forward(&local, &refname, &target, || panic!("wrote files"));
+        assert!(
+            matches!(result, Err(KiraError::MergeConflict)),
+            "{result:?}"
+        );
+        let tip = local.find_reference(&refname).unwrap().target();
+        assert_eq!(tip, Some(mine));
+    }
+
+    // HEAD 停在 `alias`，它指向真正的分支：前端拿到的是真正的分支名，拉的也是它
+    #[test]
+    fn test_pull_follows_a_branch_that_is_an_alias() {
+        let (_d1, local, _bare, _d2, branch, oid_c) = behind_by_two();
+        let refname = format!("refs/heads/{branch}");
+        local
+            .reference_symbolic("refs/heads/alias", &refname, false, "")
+            .unwrap();
+        local.set_head("refs/heads/alias").unwrap();
+        assert_eq!(current_branch(&local), branch);
+        assert_eq!(pull(&local, "origin", &branch, |_| {}).unwrap(), 2);
+        let head = local.find_reference("HEAD").unwrap();
+        assert_eq!(head.symbolic_target(), Some("refs/heads/alias"));
+        let alias = local.find_reference("refs/heads/alias").unwrap();
+        assert_eq!(alias.symbolic_target(), Some(refname.as_str()));
+        assert_eq!(local.head().unwrap().target(), Some(oid_c));
+    }
+
+    // 第一次拉取時 HEAD 指向還沒有 commit 的分支；外面 `git switch --orphan` 之後看起來一樣，但分支已經存在
+    #[test]
+    fn test_pull_stops_when_head_moved_to_an_orphan_branch() {
+        let (_d, local, _bare, branch, mine) = ahead_with_an_older_branch(true);
+        let result = super::pull(
+            &local,
+            "origin",
+            &branch,
+            |_| {},
+            || local.set_head("refs/heads/fresh").map_err(KiraError::from),
+            &Credentials::none(),
+        );
+        assert!(matches!(result, Err(KiraError::HeadChanged)), "{result:?}");
+        let tip = local.find_reference(&format!("refs/heads/{branch}"));
+        assert_eq!(tip.unwrap().target(), Some(mine));
+        assert!(!local.workdir().unwrap().join("c.txt").exists());
+    }
+
+    // 寫檔途中別的工具在同一個分支上 commit：讓它失敗，不能讓它成功之後被 pull 的移動蓋掉
+    #[test]
+    fn test_pull_holds_the_branch_while_it_writes_files() {
+        let (_d1, local, _bare, _d2, branch, oid_c) = behind_by_two();
+        let refname = format!("refs/heads/{branch}");
+        let other = Repository::open(local.path()).unwrap();
+        let tracking = format!("refs/remotes/origin/{branch}");
+        let mut remote = local.find_remote("origin").unwrap();
+        remote.fetch(&[&branch], None, None).unwrap();
+        let tracking = local.find_reference(&tracking).unwrap();
+        let target = local.reference_to_annotated_commit(&tracking).unwrap();
+        let base = local.head().unwrap().target();
+
+        let commit_elsewhere = || {
+            let head = other.head().unwrap().peel_to_commit().unwrap();
+            let sig = git2::Signature::now("test", "test@example.com").unwrap();
+            let tree = head.tree().unwrap();
+            other.commit(Some("HEAD"), &sig, &sig, "late", &tree, &[&head])
+        };
+        let moved = fast_forward(&local, &refname, &target, || {
+            let err = commit_elsewhere().unwrap_err();
+            assert_eq!(err.code(), ErrorCode::Locked, "{err:?}");
+            Ok(())
+        });
+        assert_eq!(moved.unwrap(), base);
+        assert_eq!(local.head().unwrap().target(), Some(oid_c));
+
+        // 放開之後就能 commit；寫檔失敗時分支不動，也要放開
+        let late = commit_elsewhere().unwrap();
+        assert!(matches!(
+            fast_forward(&local, &refname, &target, || Ok(())),
+            Ok(None)
+        ));
+        local
+            .find_reference(&refname)
+            .unwrap()
+            .set_target(base.unwrap(), "test: back")
+            .unwrap();
+        let failed = fast_forward(&local, &refname, &target, || {
+            Err(KiraError::CheckoutConflict)
+        });
+        assert!(matches!(failed, Err(KiraError::CheckoutConflict)));
+        assert_eq!(local.head().unwrap().target(), base);
+        assert_ne!(commit_elsewhere().unwrap(), late);
     }
 
     #[test]

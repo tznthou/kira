@@ -6,6 +6,24 @@
 
 開源之前的開發在私有 repo `kira-app` 進行：條目裡的「kira-app PR #N」與 commit hash 指的是那邊，公開 repo 的 PR 從 #1 重新編號。
 
+## [2026-12-28] — Pull 與切分支不再弄丟沒進版控的本機檔與沒推的 commit；先停工自己用兩週
+
+### 新增
+
+- 「被擋下時怎麼辦」：站牌寫「Move local files first.」「Can't fast-forward. Merge manually.」「Branch is locked.」時各要做什麼、為什麼不要改用終端機的 `git pull`，以及還是擋不住的情況
+
+### 調整
+
+- 「現況」補上目前先停工自己用，到 2027-01-11 再決定下一步（指標與規則在 `docs/PRD.md`「成功指標與觀察期」）
+
+### 技術細節（不進 README，留 CHANGELOG 記錄）
+
+- Pull 與切分支會蓋掉或刪掉沒進版控的本機檔（未追蹤，或被忽略的，例如 `.env`）時一律擋下，強制切換也一樣：檔案與本機分支都不動，站牌寫「Move local files first.」。以前會不出聲弄丟的有：對方有同名的檔時，被忽略的檔（一般切換與 pull）；本機資料夾裡有這種檔、對方是同名的檔，以及 submodule 被移除或改成一般資料夾（切換與 pull 都會，整個資料夾刪掉）；強制切換還會刪掉本機放在追蹤中路徑上的資料夾
+- 上面這種情況 pull 回 `CHECKOUT_CONFLICT`，不再跟分叉一樣回 `CONFLICT`：站牌對分叉寫「Merge manually.」，照做去終端機跑 git pull，被忽略的檔照樣會被蓋掉
+- Pull 途中別的工具切走分支：Pull 停下，檔案與本機分支都不動（遠端追蹤 ref 已更新），回 `HEAD_CHANGED`，站牌寫「Branch changed. Try again.」。以前照切過去的分支判斷能不能快轉，移動的卻是原本的分支：上面沒推的 commit 會從分支上消失（只剩 reflog 找得到），還回報成功、把人切回去。寫檔途中也鎖著分支，別的工具這時在上面 commit 會失敗，不會成功之後被蓋掉。已經開始寫檔才切走的還擋不住：commit 不會掉，但拉下來的檔會落在切過去的分支的工作目錄裡
+- 分支已經被鎖住時，pull 不動檔案，回 `BRANCH_LOCKED`，站牌寫「Branch is locked.」。寫檔途中被強制結束或斷電會留下這個鎖檔，要自己刪（步驟在 README）
+- 切到別的 worktree 正在用的分支（停在上面，或在它上面 rebase、bisect 到一半）：先擋下，回 `BRANCH_IN_USE`，站牌寫「Open in another worktree.」。以前停在上面的也回報失敗，但工作目錄與 index 已經換成那個分支的內容，接著 commit 會放到原本的分支上；HEAD 是 detached，或對方在 rebase、bisect 途中時，連失敗都不報、直接切過去
+
 ## [2026-12-16] — 被立刻結束切斷的 pull 不動追蹤 ref，藏起視窗之後再關照樣藏，換過 repo 的傳輸失敗與 REPO_BUSY 的原因都寫上站牌
 
 ### 技術細節（不進 README，留 CHANGELOG 記錄）

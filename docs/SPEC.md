@@ -357,11 +357,29 @@ Note:   把 refs/heads/<branch> 推到 remote 的同名分支。set_upstream=tru
 Input:  { repo_id: String, remote: String, branch: String }
 Output: { commits_added: u32 }   // fast-forward 加進來的 commit 數；已經是最新的是 0
 Error:  "INVALID_REPO_ID" | "REPO_NOT_OPEN" | "REPOSITORY_NOT_CLEAN" | "INVALID_REMOTE"
-        | "INVALID_BRANCH_NAME" | "CONFLICT" | "NETWORK_ERROR" | "AUTH_FAILED"
+        | "INVALID_BRANCH_NAME" | "CONFLICT" | "CHECKOUT_CONFLICT" | "HEAD_CHANGED"
+        | "BRANCH_LOCKED" | "BRANCH_NOT_FOUND" | "NETWORK_ERROR" | "AUTH_FAILED"
         | "ACCESS_DENIED" | "INSUFFICIENT_DISK_SPACE" | "CANCELLED" | "GIT_ERROR"
 Side:   git-progress event 回報進度（見「push / pull 共通」）
 Note:   fetch remote 上的 <branch>，再 fast-forward；分叉了（要 merge）回 CONFLICT，這時
         fetch 已更新追蹤 ref。先 checkout 再移動分支：checkout 失敗時分支不動。
+        CHECKOUT_CONFLICT：會弄丟沒進版控的本機檔（未追蹤或被忽略），不動檔案與分支，
+        追蹤 ref 已更新（規則見 git_checkout_branch）。跟 CONFLICT 分開：站牌對 CONFLICT
+        寫「Merge manually.」，照做去跑 git pull 會蓋掉被忽略的檔。
+        HEAD_CHANGED：HEAD 不在 <branch> 上，不動檔案與分支，追蹤 ref 已更新。下載完查一次、
+        寫第一個檔之前再查一次：前端送的分支名可能是舊的（外面剛切走、畫面還沒重讀），下載
+        途中別的工具也可能切走。第一次拉取（HEAD 是 unborn、本機還沒有 <branch>）不受限。
+        第二次查完之後才切走的擋不住（HEAD 沒有鎖）：commit 不會掉，拉下來的檔會落在切過去的
+        分支的工作目錄與 index 裡，仍回成功。
+        能不能快轉是拿 <branch> 判斷，不是拿 HEAD；快轉時從判斷到移動都鎖著它（refs/heads/<branch>.lock），
+        寫檔途中別的工具在上面 commit 會失敗。<branch> 是指向別的 ref 的 symbolic ref 時
+        回 HEAD_CHANGED（HEAD 解析到的是它指的那個）；判斷之後才變成 symbolic ref 的回 BRANCH_NOT_FOUND。
+        BRANCH_LOCKED：那個 .lock 已經存在，不動檔案與分支。不是別的 git 程式正在用，就是
+        上次寫檔途中被強制結束（kill -9、斷電）留下的；分不出是哪種，所以不代刪，恢復步驟
+        在 README「被擋下時怎麼辦」。留著的期間，git 也不能在這個分支上 commit，所以工作目錄
+        有已追蹤檔的改動時先看有沒有鎖住：寫到一半的檔還在的話，回這個、不回
+        REPOSITORY_NOT_CLEAN（merge / rebase 等進行中的仍先回 REPOSITORY_NOT_CLEAN）。第一次
+        拉取只在寫檔之前確認沒被鎖住，寫檔途中不鎖。
         遠端刪掉了這個分支、`remote.<name>.prune`（沒設看 `fetch.prune`）開著：追蹤 ref 被 prune，
         回 GIT_ERROR、分支不動；沒開 prune 時追蹤 ref 留著，照它停的位置快轉（git pull 在這時會失敗）。
         REPOSITORY_NOT_CLEAN：merge / rebase / cherry-pick 進行中，或工作目錄有已追蹤檔的
@@ -521,13 +539,36 @@ Note:   name 驗證走三層：
 Input:  { repo_id: String, name: String, force: bool }
 Output: { head_branch: String }
 Error:  "INVALID_REPO_ID" | "BRANCH_NOT_FOUND" | "DIRTY_TREE"
-        | "REPOSITORY_NOT_CLEAN" | "CHECKOUT_CONFLICT" | "REPO_BUSY"
+        | "REPOSITORY_NOT_CLEAN" | "CHECKOUT_CONFLICT" | "BRANCH_IN_USE" | "REPO_BUSY"
+        | "INVALID_BRANCH_NAME" | "PERMISSION_DENIED" | "GIT_ERROR"
 Note:   force=false → backend 自己跑 status preflight（不依賴 libgit2 safe checkout
         允許 non-conflicting dirty 的行為，那會與 UI 文案「拒絕 fail closed」不符）。
         只要 git_get_status 回有 staged/unstaged tracked change → DIRTY_TREE。
         切換用 CheckoutBuilder::safe() + allow_conflicts(false)。
         force=true → CheckoutBuilder::force() + remove_untracked(false)（保 untracked
-        檔案）+ overwrite_ignored(false)（保 ignored 檔，如 local .env / secrets）。
+        檔案）。
+        CHECKOUT_CONFLICT（兩種 force 都一樣）：會蓋掉或刪掉沒進版控的本機檔（未追蹤，或被
+        忽略的，如 .env），不切。這種檔沒了就救不回來；git CLI 預設會蓋掉被忽略的檔，這裡
+        刻意不同。refuse_losing_local_files（git/local_files.rs，pull 共用）在 checkout 之前
+        照它會動到的路徑查：
+          - 要寫檔的位置或它的上層有這種檔或 symlink，或那裡是資料夾、裡面有這種檔；內容相同也擋
+            （這種檔的硬連結連到追蹤中的檔，也算這種檔）
+          - 要移除或改成一般檔案的 submodule：資料夾裡沒有檔，或 .git 是檔案、裡面沒有任何改動、
+            未追蹤與被忽略的檔才放行（git CLI 會留著資料夾，libgit2 整個刪掉）；內層的
+            submodule 一樣查
+          - force 另外看沒變的路徑（libgit2 會還原它們）與只從 index 拿掉的檔（git rm --cached）
+        overwrite_ignored(false) 只讓 libgit2 規劃 checkout 時再看一次同一個路徑上被忽略的檔
+        或資料夾。開始寫檔之後別的程式才產生的檔，兩個都擋不住。
+        BRANCH_IN_USE（兩種 force 都一樣）：主工作目錄或別的 worktree 正在用這個分支，動檔案
+        之前就擋。libgit2 到 set_head 才擋（HEAD 是 detached 時不擋），那時檔案與 index 已經
+        換掉了。branch_in_use_elsewhere（git/worktree.rs）直接讀共用 gitdir 裡的檔：
+          - 停在上面，或在它上面 rebase / bisect 到一半（HEAD 暫時 detached）都算；沒有收尾就切到
+            別的分支的不算（同 git）
+          - 名稱用 symbolic ref 解析後的，或磁碟不分大小寫時只差大小寫的，都算同一個
+          - 資料夾已經刪掉、或用 mv 搬走還沒 `git worktree repair` 的不算（git CLI 會擋）
+          - `git worktree lock` 過的、紀錄讀不到的算在用；`.git/worktrees` 整個不能列舉時回
+            PERMISSION_DENIED
+          - 自己就停在這個分支上的不查
         仍會覆蓋 tracked dirty changes（破壞性，UI 二次確認
         文案：「will discard tracked changes (ignored files preserved). This cannot
         be undone.」）。

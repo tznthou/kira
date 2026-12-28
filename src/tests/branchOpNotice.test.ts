@@ -7,6 +7,8 @@ describe("branchOpNotice", () => {
     ["checkout", "DIRTY_TREE", "Checkout failed.", "Commit or stash first."],
     ["checkout", "REPOSITORY_NOT_CLEAN", "Checkout failed.", "Finish the merge first."],
     ["checkout", "BRANCH_NOT_FOUND", "Checkout failed.", "Branch not found."],
+    ["checkout", "CHECKOUT_CONFLICT", "Checkout failed.", "Move local files first."],
+    ["checkout", "BRANCH_IN_USE", "Checkout failed.", "Open in another worktree."],
     ["delete", "BRANCH_UNMERGED", "Delete failed.", "It has unmerged commits."],
     ["delete", "CANNOT_DELETE_CURRENT", "Delete failed.", "Switch branches first."],
     ["create", "BRANCH_EXISTS", "Create failed.", "Name already taken."],
