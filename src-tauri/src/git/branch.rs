@@ -1327,6 +1327,11 @@ mod tests {
                 // 不分大小寫的磁碟上，不刪掉的話切回 main 會留著 feature 的檔名
                 let _ = std::fs::remove_file(dir.path().join(after));
                 repo.set_head(&main).unwrap();
+                // 上面刪掉的檔在 index 裡還有一筆，checkout 不會拿掉：分大小寫的磁碟上會變成未提交的改動
+                let main_tree = repo.head().unwrap().peel_to_tree().unwrap();
+                let mut index = repo.index().unwrap();
+                index.read_tree(&main_tree).unwrap();
+                index.write().unwrap();
                 repo.checkout_head(Some(CheckoutBuilder::new().force().remove_untracked(true)))
                     .unwrap();
                 let result = checkout_branch(&repo, "feature", force);
