@@ -1043,7 +1043,7 @@ Rhythm 定骨架 → Graph Craft 在骨架上做主角視覺 → State Design �
 | 3 | 基礎層：token、light/dark 主題、殼層、Overlay 標題列 | 完成（3a：v8 CSS 逐字同步、舊 token 別名、light/dark 主題、強調色；3b：殼層、站牌與失敗提示、Overlay 標題列） |
 | 4 | Graph：HTML 列 + SVG 路線層、0/45/90° 走線 | 完成（4a 資料契約與純模組，kira-app PR #42；4b graph 本體，kira-app PR #46；效能量測與實機驗收 D5 於 2026-10-09 通過） |
 | 5 | 側欄、右欄、diff（含跨行 highlight 修正、hunk 標頭函式名） | 完成（5a 側欄，kira-app PR #48；5b diff，kira-app PR #49；5c 右欄，kira-app PR #50；實機驗收 D5 於 2026-10-13 通過） |
-| 6 | 其餘畫面（對話框、Clone、首頁）、實機驗證、收尾 | — |
+| 6 | 其餘畫面（對話框、Clone、首頁）、實機驗證、收尾 | 未開工；PRD「成功指標與觀察期」到期（2027-01-11）後再決定 |
 
 **Phase 1 產出**：
 - `fidelity.html` + `src/dev/fidelity/`：以 fixture 資料啟動真正的 App（mockIPC；dev-only，不在 vite build 輸入內）
