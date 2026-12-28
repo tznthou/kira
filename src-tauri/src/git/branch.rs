@@ -4,6 +4,8 @@
 //! and state_guard live in `crate::commands::git::branch` and call into these.
 
 use crate::error::{KiraError, Result};
+use crate::git::local_files::refuse_losing_local_files;
+use crate::git::worktree::branch_in_use_elsewhere;
 use git2::{build::CheckoutBuilder, Branch, BranchType, ErrorCode, ReferenceType, Repository};
 use serde::Serialize;
 
@@ -353,7 +355,9 @@ fn resolve_merge_target(repo: &Repository, branch_name: &str) -> Result<git2::Oi
 /// `force=true` opts into destructive overwrite:
 /// - `force()` overwrites tracked dirty changes
 /// - `remove_untracked(false)` preserves untracked files (caller's local edits)
-/// - `overwrite_ignored(false)` preserves ignored files like `.env` / secrets
+///
+/// Neither mode writes over or deletes a file git does not track, ignored ones like `.env`
+/// included: `refuse_losing_local_files` → `CheckoutConflict`.
 ///
 /// Operation order mirrors pull's transactional ordering:
 /// `checkout_tree` first, then `set_head`. Failing in the opposite order
@@ -374,6 +378,11 @@ pub fn checkout_branch(repo: &Repository, name: &str, force: bool) -> Result<Str
         .find_branch(name, BranchType::Local)
         .map_err(|_| KiraError::BranchNotFound)?;
 
+    let refname = format!("refs/heads/{name}");
+    if branch_in_use_elsewhere(repo, &refname)? {
+        return Err(KiraError::BranchInUse);
+    }
+
     let target_oid = branch.get().target().ok_or(KiraError::BranchNotFound)?;
     let target_commit = repo.find_commit(target_oid)?;
     let target_tree = target_commit.tree()?;
@@ -389,45 +398,24 @@ pub fn checkout_branch(repo: &Repository, name: &str, force: bool) -> Result<Str
         if has_dirty {
             return Err(KiraError::DirtyTree);
         }
-    } else {
-        // Force preflight: `remove_untracked(false)` keeps unrelated untracked
-        // files, but libgit2 will still overwrite untracked working-copy files
-        // that collide with paths recorded in the target tree. Refuse this
-        // upfront so the dialog's "ignored files preserved" copy stays honest
-        // Surfaces as CHECKOUT_CONFLICT
-        // so the UI can prompt the user to move / commit the file first.
-        // Probe workdir so a bare/closed repo fails closed before the scan.
-        repo.workdir().ok_or(KiraError::RepoNotOpen)?;
-        let mut opts = git2::StatusOptions::new();
-        opts.include_untracked(true).recurse_untracked_dirs(true);
-        let statuses = repo.statuses(Some(&mut opts))?;
-        for entry in statuses.iter() {
-            if !entry.status().intersects(git2::Status::WT_NEW) {
-                continue;
-            }
-            let Some(rel) = entry.path() else { continue };
-            // Walk into the tree to see if the target records this path.
-            if target_tree.get_path(std::path::Path::new(rel)).is_ok() {
-                return Err(KiraError::CheckoutConflict);
-            }
-        }
     }
+
+    // Both modes: a file git does not track has no copy to restore it from, so the checkout may not
+    // write over or delete one. Surfaces as CHECKOUT_CONFLICT so the user can move it first.
+    refuse_losing_local_files(repo, &target_tree, force)?;
 
     let mut builder = CheckoutBuilder::new();
     if force {
         // - remove_untracked(false): keep working tree files that exist locally
         //   but not in source — defaults to false, set explicitly for clarity.
-        // - overwrite_ignored(false): do NOT copy tree files over local ignored
-        //   paths. libgit2 defaults to true, which silently clobbers local
-        //   `.env` / secrets when the target tree happens to track that path.
-        // Untracked target-path collisions are blocked by the preflight above.
-        builder
-            .force()
-            .remove_untracked(false)
-            .overwrite_ignored(false);
+        builder.force().remove_untracked(false);
     } else {
         builder.safe().allow_conflicts(false);
     }
+    // The check above is what protects local files. This flag only makes libgit2 look again while it
+    // plans the checkout, for an ignored file or folder at the very path the target writes (it
+    // defaults to true). Neither sees a file another program creates once writing has started.
+    builder.overwrite_ignored(false);
 
     repo.checkout_tree(target_tree.as_object(), Some(&mut builder))
         .map_err(|e| match e.code() {
@@ -435,7 +423,7 @@ pub fn checkout_branch(repo: &Repository, name: &str, force: bool) -> Result<Str
             _ => KiraError::from(e),
         })?;
 
-    repo.set_head(&format!("refs/heads/{name}"))?;
+    repo.set_head(&refname)?;
     Ok(name.to_string())
 }
 
@@ -1204,6 +1192,153 @@ mod tests {
         assert_eq!(on_disk, "MY LOCAL SECRET\n");
     }
 
+    /// main 只有 `.gitignore`（內容 `ignore`），feature 多一個 `theirs`；停在 main、本機放一個沒進版控的 `mine`
+    fn repo_with_local_file(ignore: &str, theirs: &str, mine: &str) -> (TempDir, Repository) {
+        let (dir, repo) = init_repo();
+        let base = commit_file(&repo, &dir, ".gitignore", ignore, "init");
+        let main = repo.head().unwrap().name().unwrap().to_string();
+        repo.branch("feature", &repo.find_commit(base).unwrap(), false)
+            .unwrap();
+        repo.set_head("refs/heads/feature").unwrap();
+        if let Some(parent) = std::path::Path::new(theirs).parent() {
+            std::fs::create_dir_all(dir.path().join(parent)).unwrap();
+        }
+        commit_file(&repo, &dir, theirs, "theirs\n", "feature");
+        repo.set_head(&main).unwrap();
+        repo.checkout_head(Some(CheckoutBuilder::new().force().remove_untracked(true)))
+            .unwrap();
+        let mine = dir.path().join(mine);
+        std::fs::create_dir_all(mine.parent().unwrap()).unwrap();
+        std::fs::write(mine, "mine\n").unwrap();
+        (dir, repo)
+    }
+
+    // 沒進版控的檔 git 救不回來：目標分支要寫的位置上有它就拒絕，檔案與 HEAD 都不動。
+    // 檔對檔、資料夾對檔、檔對資料夾都算
+    #[test]
+    fn checkout_branch_refuses_to_overwrite_files_git_does_not_track() {
+        let cases = [
+            ("ignored file", ".env\n", ".env", ".env"),
+            ("ignored by pattern", "*.key\n", "a/b/my.key", "a/b/my.key"),
+            ("file in an ignored dir", "sec/\n", "sec/a.env", "sec/a.env"),
+            (
+                "ignored dir, their file",
+                "build/\n",
+                "build",
+                "build/local.db",
+            ),
+            (
+                "dir holding an ignored file, their file",
+                "*.key\n",
+                "a",
+                "a/my.key",
+            ),
+            ("ignored file, their dir", "cfg\n", "cfg/x.txt", "cfg"),
+            ("untracked file", "", "note.txt", "note.txt"),
+            (
+                "dir holding an untracked file, their file",
+                "",
+                "a",
+                "a/note.txt",
+            ),
+            ("untracked file, their dir", "", "cfg/x.txt", "cfg"),
+        ];
+        for (name, ignore, theirs, mine) in cases {
+            for force in [false, true] {
+                let (dir, repo) = repo_with_local_file(ignore, theirs, mine);
+                let head = repo.head().unwrap().name().unwrap().to_string();
+                let result = checkout_branch(&repo, "feature", force);
+                let kept = std::fs::read_to_string(dir.path().join(mine)).ok();
+                assert_eq!(kept.as_deref(), Some("mine\n"), "{name}, force={force}");
+                assert!(
+                    matches!(result, Err(KiraError::CheckoutConflict)),
+                    "{name}, force={force}: {result:?}"
+                );
+                assert_eq!(repo.head().unwrap().name(), Some(head.as_str()), "{name}");
+            }
+        }
+    }
+
+    // 不分大小寫的檔案系統上 `.ENV` 與 `.env` 是同一個檔
+    #[test]
+    fn checkout_branch_refuses_an_ignored_file_that_differs_only_in_case() {
+        let (dir, repo) = repo_with_local_file(".env\n", ".ENV", ".env");
+        if !dir.path().join(".ENV").exists() {
+            return; // 分大小寫的檔案系統：兩個檔，不會撞
+        }
+        for force in [false, true] {
+            let err = checkout_branch(&repo, "feature", force).unwrap_err();
+            assert!(matches!(err, KiraError::CheckoutConflict));
+            let kept = std::fs::read_to_string(dir.path().join(".env")).unwrap();
+            assert_eq!(kept, "mine\n", "force={force}");
+        }
+    }
+
+    // 對照：沒撞到的本機檔不擋切換，也留著
+    #[test]
+    fn checkout_branch_switches_when_local_files_are_not_in_the_way() {
+        for (theirs, mine) in [
+            ("other.txt", ".env"),
+            ("a/other.txt", "a/.env"),
+            ("a", "ab/.env"),
+        ] {
+            for force in [false, true] {
+                let (dir, repo) = repo_with_local_file(".env\n", theirs, mine);
+                checkout_branch(&repo, "feature", force).unwrap();
+                assert_eq!(repo.head().unwrap().shorthand(), Some("feature"));
+                assert!(dir.path().join(theirs).is_file(), "{theirs}");
+                let kept = std::fs::read_to_string(dir.path().join(mine)).unwrap();
+                assert_eq!(kept, "mine\n", "{mine}, force={force}");
+            }
+        }
+    }
+
+    // 對照：已追蹤的檔換成資料夾、資料夾換成檔、只改大小寫，都是目標分支自己的改動，照樣切得過去
+    #[test]
+    fn checkout_branch_lets_tracked_paths_change_shape() {
+        for (before, after) in [
+            ("a", "a/x.txt"),
+            ("a/x.txt", "a"),
+            ("Notes.txt", "notes.txt"),
+        ] {
+            for force in [false, true] {
+                let (dir, repo) = init_repo();
+                let write = |path: &str| {
+                    let full = dir.path().join(path);
+                    std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+                    commit_file(&repo, &dir, path, "x\n", path)
+                };
+                let base = write(before);
+                let main = repo.head().unwrap().name().unwrap().to_string();
+                repo.branch("feature", &repo.find_commit(base).unwrap(), false)
+                    .unwrap();
+                repo.set_head("refs/heads/feature").unwrap();
+                let mut index = repo.index().unwrap();
+                index.remove_path(std::path::Path::new(before)).unwrap();
+                index.write().unwrap();
+                let top = before.split('/').next().unwrap();
+                let top = dir.path().join(top);
+                if top.is_dir() {
+                    std::fs::remove_dir_all(top).unwrap();
+                } else {
+                    std::fs::remove_file(top).unwrap();
+                }
+                write(after);
+                // 不分大小寫的磁碟上，不刪掉的話切回 main 會留著 feature 的檔名
+                let _ = std::fs::remove_file(dir.path().join(after));
+                repo.set_head(&main).unwrap();
+                repo.checkout_head(Some(CheckoutBuilder::new().force().remove_untracked(true)))
+                    .unwrap();
+                let result = checkout_branch(&repo, "feature", force);
+                assert!(
+                    result.is_ok(),
+                    "{before} -> {after}, force={force}: {result:?}"
+                );
+                assert!(dir.path().join(after).is_file(), "{after}");
+            }
+        }
+    }
+
     #[test]
     fn checkout_branch_force_preserves_untracked_files() {
         let (dir, repo) = init_repo();
@@ -1283,5 +1418,65 @@ mod tests {
             !upstream.tracking_ref_exists,
             "pruned ref should report tracking_ref_exists=false"
         );
+    }
+
+    // git 不讓兩個 worktree 停在同一個分支。libgit2 到 set_head 才擋，那時檔案與 index 已經換成目標的了，
+    // 接著 commit 會把目標的內容放到原本的分支上
+    #[test]
+    fn checkout_branch_refuses_a_branch_another_worktree_is_on_before_touching_files() {
+        for detached in [false, true] {
+            for force in [false, true] {
+                let case = format!("detached={detached}, force={force}");
+                let (dir, repo) = repo_with_local_file("", "theirs.txt", "mine.txt");
+                let outer = TempDir::new().unwrap();
+                let feature = repo.find_reference("refs/heads/feature").unwrap();
+                let mut opts = git2::WorktreeAddOptions::new();
+                opts.reference(Some(&feature));
+                let linked = outer.path().join("linked");
+                repo.worktree("linked", &linked, Some(&opts)).unwrap();
+                let head = repo.head().unwrap();
+                let (name, tip) = (head.name().unwrap().to_string(), head.target().unwrap());
+                if detached {
+                    repo.set_head_detached(tip).unwrap();
+                }
+
+                let err = checkout_branch(&repo, "feature", force).unwrap_err();
+                assert!(matches!(err, KiraError::BranchInUse), "{case}: {err:?}");
+                assert!(!dir.path().join("theirs.txt").exists(), "{case}");
+                let mut index = repo.index().unwrap();
+                index.read(true).unwrap();
+                assert!(index
+                    .get_path(std::path::Path::new("theirs.txt"), 0)
+                    .is_none());
+                assert_eq!(repo.head().unwrap().target(), Some(tip), "{case}");
+
+                // 反過來，在 linked worktree 裡切到主工作目錄的分支也一樣
+                if !detached {
+                    let linked = Repository::open(&linked).unwrap();
+                    let main = name.strip_prefix("refs/heads/").unwrap();
+                    let err = checkout_branch(&linked, main, force).unwrap_err();
+                    assert!(matches!(err, KiraError::BranchInUse), "{case}: {err:?}");
+                }
+
+                // 那個 worktree 的資料夾刪掉之後就不算
+                std::fs::remove_dir_all(&linked).unwrap();
+                checkout_branch(&repo, "feature", force).unwrap();
+                assert!(dir.path().join("theirs.txt").exists(), "{case}");
+            }
+        }
+    }
+
+    // 對照：自己就在那個分支上，或別的 worktree 停在別的分支，都不擋
+    #[test]
+    fn checkout_branch_ignores_worktrees_on_other_branches() {
+        let (_dir, repo) = repo_with_local_file("", "theirs.txt", "mine.txt");
+        let outer = TempDir::new().unwrap();
+        repo.worktree("linked", &outer.path().join("linked"), None)
+            .unwrap(); // 沒指定分支：開一個同名的 `linked`
+        checkout_branch(&repo, "feature", false).unwrap();
+        checkout_branch(&repo, "feature", false).unwrap();
+        assert_eq!(repo.head().unwrap().shorthand(), Some("feature"));
+        let linked = Repository::open(outer.path().join("linked")).unwrap();
+        checkout_branch(&linked, "linked", false).unwrap();
     }
 }

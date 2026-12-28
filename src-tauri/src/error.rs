@@ -75,6 +75,17 @@ pub enum KiraError {
     #[error("checkout would cause conflicts")]
     CheckoutConflict,
 
+    #[error("branch is checked out in another worktree")]
+    BranchInUse,
+
+    /// pull 要動的分支已經不是 HEAD 所在的分支：前端送出之前或下載途中，別的工具切走了
+    #[error("HEAD is no longer on the requested branch")]
+    HeadChanged,
+
+    /// 分支的 `.lock` 已經存在：別的 git 程式正在用，或上次寫到一半被強制結束留下的
+    #[error("branch is locked")]
+    BranchLocked,
+
     #[error("HEAD is unborn (no commits yet)")]
     UnbornHead,
 
@@ -183,6 +194,9 @@ impl KiraError {
             Self::CannotDeleteCurrent => "CANNOT_DELETE_CURRENT",
             Self::BranchUnmerged => "BRANCH_UNMERGED",
             Self::CheckoutConflict => "CHECKOUT_CONFLICT",
+            Self::BranchInUse => "BRANCH_IN_USE",
+            Self::HeadChanged => "HEAD_CHANGED",
+            Self::BranchLocked => "BRANCH_LOCKED",
             Self::UnbornHead => "UNBORN_HEAD",
             Self::BranchNameConflictCase => "BRANCH_NAME_CONFLICT_CASE",
             Self::AuthFailed => "AUTH_FAILED",
@@ -482,6 +496,17 @@ mod tests {
                 "CHECKOUT_CONFLICT",
                 "checkout would cause conflicts",
             ),
+            (
+                KiraError::BranchInUse,
+                "BRANCH_IN_USE",
+                "branch is checked out in another worktree",
+            ),
+            (
+                KiraError::HeadChanged,
+                "HEAD_CHANGED",
+                "HEAD is no longer on the requested branch",
+            ),
+            (KiraError::BranchLocked, "BRANCH_LOCKED", "branch is locked"),
             (
                 KiraError::UnbornHead,
                 "UNBORN_HEAD",
